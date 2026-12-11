@@ -1,0 +1,9 @@
+{"type":"deploy.result","appId":"com.devzone.stepcards","buildId":"1-c637560fe817","phase":"running","ok":true,"firstFrame":"submitted","elapsedMs":3800}
+{"type":"deploy.result","appId":"com.devzone.stepcards","buildId":"2-17c8d880c566","phase":"running","ok":true,"firstFrame":"submitted","elapsedMs":3239}
+{"type":"deploy.result","appId":"com.devzone.stepcards","buildId":"3-d28074bc1114","phase":"failed","ok":false,"code":"ROLLBACK_FAILED","elapsedMs":16287}
+{"type":"deploy.result","appId":"com.devzone.stepcards","buildId":"4-bd0f3a9dc3ce","phase":"running","ok":true,"firstFrame":"submitted","elapsedMs":2651}
+{"type":"deploy.result","appId":"com.devzone.stepcards","buildId":"5-67dd7f0002da","phase":"staged","ok":true,"elapsedMs":9}
+{"type":"deploy.result","appId":"com.devzone.stepcards","buildId":"5-67dd7f0002da","phase":"running","ok":true,"firstFrame":"submitted","elapsedMs":3101}
+{"version":"0.1.0+1","source":"wearer","result":"点头和摇头均未翻步。"}
+{"version":"0.2.0+4","source":"wearer","result":"点头可触发，所需幅度过大。"}
+{"version":"0.2.1+5","source":"wearer","result":"轻点头前进，摇头回看。"}

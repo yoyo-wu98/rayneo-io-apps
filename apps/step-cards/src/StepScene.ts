@@ -1,211 +1,245 @@
 import {
   appContext, Button, clipboard, Column, Dimension, IMUEvent, InputEvent, Row,
-  sensors, state, storage, Text, UIScene, type IMULease, type UI,
+  sensors, speechRecognition, state, storage, Text, UIScene, type UI,
 } from 'rapp'
-import { defaultGestureConfig, GestureDetector } from './gestureDetect'
-import { currentFlow, freshBook, parseFlow, restoreBook, type Flow, type FlowId, type Notebook } from './flows'
+import { HeadInput } from './headInput'
+import { Training, readProfile } from './handCalibration'
+import { appendManuals, currentFlow, freshBook, parseManuals, restoreBook, rulesFor, shelf, spokenManual,
+  type Flow, type Notebook } from './flows'
 
-const KEY = 'step-cards:v1'
-const WIDTH = Dimension.percent(1)
-type Page = 'card' | 'library' | 'preview'
+const KEY='step-cards:v1', CALIBRATION='step-cards:head-profile'
+const WIDTH=Dimension.percent(1)
+type Page='card'|'library'|'preview'|'rules'|'training'
 
 export class StepScene extends UIScene {
-  private book = freshBook()
-  private ready = false
-  private busy = false
-  private closed = false
-  private visible = false
-  private readonly page = state<Page>('card')
-  private readonly heading = state('步骤卡')
-  private readonly body = state('正在读取进度…')
-  private readonly hint = state('')
-  private readonly advanceLabel = state('下一步')
-  private readonly backDisabled = state(true)
-  private readonly noCustom = state(true)
-  private readonly customLabel = state('我的流程')
-  private preview: Flow | null = null
-  private lease: IMULease | null = null
-  private imuEpoch = 0
-  private detector = new GestureDetector(defaultGestureConfig())
+  private book=freshBook()
+  private ready=false
+  private busy=false
+  private visible=false
+  private closed=false
+  private cursor=0
+  private ruleIndex=0
+  private preview:Flow[]=[]
+  private readonly page=state<Page>('card')
+  private readonly heading=state('步骤卡')
+  private readonly body=state('正在读取进度…')
+  private readonly hint=state('')
+  private readonly advanceLabel=state('下一步')
+  private readonly rulesLabel=state('要求')
+  private readonly hasRules=state(false)
+  private voiceId=''
+  private voiceEpoch=0
+  private voiceTimer?:ReturnType<typeof setTimeout>
+  private listening=false
+  private trainingTimer?:ReturnType<typeof setTimeout>
+  private readonly head=new HeadInput(()=>this.render(),delta=>this.gesture(delta))
 
-  protected override onCreate(): void {
+  protected override onCreate():void {
     super.onCreate()
-    this.visible = appContext.isSceneVisible('glasses')
-    const offVisibility = appContext.onSceneVisibilityChanged(change => {
-      if (change.target !== 'glasses') return
-      this.visible = change.visible
-      this.stopImu()
-      if (this.ready && this.visible) void this.startImu()
+    this.visible=appContext.isSceneVisible('glasses')
+    const off=appContext.onSceneVisibilityChanged(change=>{
+      if(change.target!=='glasses'||this.visible===change.visible)return
+      this.visible=change.visible
+      if(!this.visible)this.suspend()
+      else if(this.ready)void this.head.start()
     })
-    const offStopped = sensors.imu.onStopped(event => {
-      if (this.lease?.streamId !== event.streamId) return
-      this.lease = null
-      this.render()
-    })
-    this.container.registerSceneCleanup(() => {
-      this.closed = true
-      offVisibility()
-      offStopped()
-      this.stopImu()
-    })
+    const stopped=sensors.imu.onStopped(event=>this.head.stopped(event))
+    this.container.registerSceneCleanup(()=>{this.closed=true;off();stopped();this.suspend()})
     void this.open()
   }
-
-  private async open(): Promise<void> {
+  private suspend():void {
+    this.cancelVoice()
+    clearTimeout(this.trainingTimer)
+    if(this.page.get()==='training')this.page.set('library')
+    this.head.stop()
+  }
+  private async open():Promise<void> {
     try {
-      const saved = await storage.get(KEY)
-      if (this.closed) return
-      this.book = restoreBook(saved)
-      this.ready = true
-      this.render()
-      if (this.visible) void this.startImu()
-    } catch {
-      if (!this.closed) this.body.set('进度读取失败，请重新打开步骤卡。')
+      const raw=await storage.get(KEY)
+      if(this.closed)return
+      this.book=restoreBook(raw)
+      const profile=await storage.get(CALIBRATION).catch(()=>null)
+      if(this.closed)return
+      this.head.setProfile(readProfile(profile))
+      this.ready=true;this.render()
+      if(this.visible)void this.head.start()
+    }catch{if(!this.closed)this.body.set('进度读取失败，请重新打开步骤卡。')}
+  }
+  private render():void {
+    if(!this.ready || this.closed)return
+    const flow=currentFlow(this.book),index=this.book.positions[this.book.active]
+    const rules=rulesFor(flow,index), done=index===flow.steps.length
+    const page=this.page.get()
+    if(page==='training')return
+    if(page==='library'){
+      const all=shelf(this.book)
+      this.heading.set(this.listening?'语音选册':'手册书架　'+(this.cursor<0?'语音':(this.cursor+1)+' / '+all.length))
+      this.body.set(this.listening?'请说「打开」和手册名称，或说「第三本」。':this.cursor<0?'语音选册':all[this.cursor].flow.title)
+      this.hint.set(this.listening?'正在听书名…':'点头打开　摇头浏览下一本')
+    }else if(page==='preview'){
+      const first=this.preview[0]
+      this.heading.set(this.preview.length===1?'导入 · '+first.title+' · '+first.steps.length+' 步':'待导入 '+this.preview.length+' 本手册')
+      this.body.set(this.preview.length===1?first.steps[0]:this.preview.map(f=>f.title).join('、'))
+      this.hint.set('点头确认导入　摇头取消')
+    }else if(page==='rules'){
+      this.heading.set(flow.title+'　要求 '+(this.ruleIndex+1)+' / '+rules.length)
+      this.body.set(rules[this.ruleIndex]);this.hint.set('点头查看下一条　摇头回看')
+    }else{
+      this.heading.set(flow.title+'　'+(done?'已完成':(index+1)+' / '+flow.steps.length))
+      this.body.set(done?'整套流程已完成。':flow.steps[index])
+      this.advanceLabel.set(done?'重新开始':index===flow.steps.length-1?'完成':'下一步')
+      this.hasRules.set(rules.length>0)
+      this.rulesLabel.set('要求 '+rules.length)
+      this.hint.set(done?'摇头回看最后一步':rules.length?'要求 · '+rules[0]:this.head.hint)
     }
   }
-
-  private async startImu(): Promise<void> {
-    const epoch = ++this.imuEpoch
-    try {
-      const lease = await sensors.imu.start({target: 'glasses', components: ['accelerometer'], frequencyHz: 50})
-      if (epoch !== this.imuEpoch) { await lease.stop(); return }
-      this.lease = lease
-    } catch { /* Buttons remain available when the user declines the sensor permission. */ }
-    if (!this.closed && epoch === this.imuEpoch) this.render()
+  private show(page:Page):void {
+    if(!this.ready||this.busy||this.closed)return
+    this.cancelVoice()
+    clearTimeout(this.trainingTimer)
+    this.head.training=undefined
+    this.page.set(page);this.ruleIndex=0;this.head.resetGesture();this.render()
   }
-
-  private stopImu(): void {
-    this.imuEpoch++
-    const lease = this.lease
-    this.lease = null
-    this.detector = new GestureDetector(defaultGestureConfig())
-    if (lease) void lease.stop().catch(() => {})
+  private openShelf(voiceFirst=false):void {
+    this.cursor=voiceFirst?-1:shelf(this.book).findIndex(e=>e.id===this.book.active)
+    this.show('library')
   }
-
-  private render(): void {
-    if (!this.ready) return
-    this.customLabel.set(this.book.custom?.title ?? '我的流程')
-    this.noCustom.set(!this.book.custom)
-    const page = this.page.get()
-    if (page === 'library') {
-      this.heading.set('选择流程')
-      this.hint.set('导入文本：每行一步，首行可写 # 标题')
-      return
+  private browse(delta:number):void {
+    const total=shelf(this.book).length+1
+    this.cursor=(this.cursor+1+delta+total)%total-1
+    this.cancelVoice();this.render()
+  }
+  private choose():void {
+    if(this.cursor<0){void this.voice();return}
+    void this.save({...this.book,active:shelf(this.book)[this.cursor].id})
+  }
+  private async save(next:Notebook):Promise<void> {
+    if(this.busy||!this.ready||this.closed)return
+    this.busy=true
+    try{
+      await storage.set(KEY,JSON.stringify(next))
+      if(this.closed)return
+      this.book=next;this.preview=[];this.page.set('card');this.cancelVoice();this.render()
+    }catch{if(!this.closed)this.hint.set('保存失败，进度保留在原处，请重试')}
+    finally{this.busy=false}
+  }
+  private move(delta:number,restart=false):void {
+    const id=this.book.active,here=this.book.positions[id],length=currentFlow(this.book).steps.length
+    if(delta<0 && here===0){this.openShelf(true);return}
+    const next=restart&&here===length?0:Math.max(0,Math.min(length,here+delta))
+    if(next!==here)void this.save({...this.book,positions:{...this.book.positions,[id]:next}})
+  }
+  private rule(delta:number):void {
+    const length=rulesFor(currentFlow(this.book),this.book.positions[this.book.active]).length
+    this.ruleIndex+=delta
+    if(this.ruleIndex<0 || this.ruleIndex>=length)this.show('card')
+    else this.render()
+  }
+  private gesture(delta:1|-1):void {
+    if(!this.ready||!this.visible||this.closed||this.busy||this.listening)return
+    switch(this.page.get()){
+      case 'card':this.move(delta);break
+      case 'library':if(delta===1)this.choose();else this.browse(1);break
+      case 'preview':if(delta===1)this.usePreview();else this.show('library');break
+      case 'rules':this.rule(delta);break
     }
-    if (page === 'preview' && this.preview) {
-      this.heading.set('导入 · ' + this.preview.title + ' · ' + this.preview.steps.length + ' 步')
-      this.body.set(this.preview.steps[0])
-      this.hint.set(this.book.custom ? '使用后替换上次导入的流程和进度' : '使用后从第一步开始')
-      return
+  }
+  private async importText():Promise<void> {
+    if(this.busy||this.closed)return
+    this.cancelVoice();this.busy=true
+    try{
+      const text=await clipboard.read()
+      if(this.closed||!this.visible)return
+      if(!text?.trim()){this.hint.set('请先在手机复制手册，每行一步');return}
+      const flows=parseManuals(text)
+      appendManuals(this.book,flows)
+      this.preview=flows;this.page.set('preview');this.render()
+    }catch(err){if(!this.closed)this.hint.set(err instanceof Error?err.message:'无法读取剪贴板')}
+    finally{this.busy=false}
+  }
+  private usePreview():void {
+    if(this.preview.length)void this.save(appendManuals(this.book,this.preview))
+  }
+  private cancelVoice():void {
+    ++this.voiceEpoch;clearTimeout(this.voiceTimer)
+    if(this.voiceId)void speechRecognition.cancel(this.voiceId).catch(()=>{})
+    this.voiceId='';this.listening=false
+  }
+  private async voice():Promise<void> {
+    if(this.listening||this.busy||!this.ready||!this.visible)return
+    this.openShelf();const epoch=this.voiceEpoch
+    this.listening=true;this.render()
+    try{
+      const caps=await speechRecognition.capabilities()
+      if(epoch!==this.voiceEpoch)return
+      if(!caps.available)throw Error('语音不可用，请检查宿主麦克风权限')
+      const {sessionId}=await speechRecognition.start({source:'default',language:'zh-CN'})
+      if(epoch!==this.voiceEpoch){await speechRecognition.cancel(sessionId);return}
+      this.voiceId=sessionId
+      this.voiceTimer=setTimeout(()=>{void this.finishVoice(epoch,sessionId)},Math.min(5000,caps.maxDurationMs||5000))
+    }catch{if(epoch===this.voiceEpoch){this.cancelVoice();this.render();this.hint.set('语音未启动，请检查宿主麦克风权限')}}
+  }
+  private async finishVoice(epoch:number,id:string):Promise<void> {
+    try{
+      const result=await speechRecognition.finish(id)
+      if(epoch!==this.voiceEpoch)return
+      this.voiceId='';this.listening=false
+      const active=spokenManual(this.book,result.text??'')
+      await this.save({...this.book,active})
+    }catch(err){if(epoch===this.voiceEpoch){this.cancelVoice();this.render();this.hint.set(err instanceof Error?err.message:'没有识别到手册名')}}
+  }
+  private train():void {
+    this.show('training')
+    const capture=new Training()
+    this.head.training=capture
+    const prompts=['请面向前方，保持静止','请自然点头，再回正','请左右摇头，再回正']
+    const next=(stage:number)=>{
+      if(this.closed||!this.visible||this.page.get()!=='training')return
+      capture.stage=stage
+      if(stage<3){
+        this.heading.set('手势校准　'+(stage+1)+' / 3');this.body.set(prompts[stage]);this.hint.set('完成后自动进入下一项')
+        this.trainingTimer=setTimeout(()=>next(stage+1),stage===0?1800:3200)
+      }else{
+        this.head.training=undefined
+        try{
+          const profile=capture.profile()
+          this.head.setProfile(profile);this.show('card')
+          void storage.set(CALIBRATION,JSON.stringify(profile)).catch(()=>{if(!this.closed)this.hint.set('校准仅在本次生效，保存失败')})
+        }catch(err){this.openShelf();this.hint.set(err instanceof Error?err.message:'请再校准一次')}
+      }
     }
-    const flow = currentFlow(this.book)
-    const index = this.book.positions[this.book.active]
-    const done = index === flow.steps.length
-    this.heading.set(flow.title + '　' + (done ? '已完成' : (index + 1) + ' / ' + flow.steps.length))
-    this.body.set(done ? '整套流程已完成。' : flow.steps[index])
-    this.advanceLabel.set(done ? '重新开始' : index === flow.steps.length - 1 ? '完成' : '下一步')
-    this.backDisabled.set(index === 0)
-    this.hint.set(done ? '可以回看最后一步' : this.lease ? '点头前进　摇头回看' : '使用下方按键翻步')
+    next(0)
   }
-
-  private show(page: Page): void {
-    if (!this.ready || this.busy) return
-    this.page.set(page)
-    this.detector = new GestureDetector(defaultGestureConfig())
-    this.render()
+  protected override onInputEvent(e:InputEvent):void {
+    super.onInputEvent(e)
+    if(e instanceof IMUEvent && this.visible && !this.closed && this.ready)this.head.sample(e)
   }
-
-  // Only publish the new step after the matching snapshot is durable.
-  private async save(next: Notebook): Promise<void> {
-    if (this.busy || !this.ready || this.closed) return
-    this.busy = true
-    try {
-      await storage.set(KEY, JSON.stringify(next))
-      if (this.closed) return
-      this.book = next
-      this.preview = null
-      this.page.set('card')
-      this.render()
-    } catch {
-      if (!this.closed) this.hint.set('保存失败，进度保留在原处，请重试')
-    } finally { this.busy = false }
-  }
-
-  private move(delta: -1 | 1, restart = false): void {
-    if (!this.ready || this.busy || this.page.get() !== 'card') return
-    const {active, positions} = this.book
-    const length = currentFlow(this.book).steps.length
-    const current = positions[active]
-    const next = restart && current === length ? 0 : Math.max(0, Math.min(length, current + delta))
-    if (next !== current) void this.save({...this.book, positions: {...positions, [active]: next}})
-  }
-
-  private select(id: FlowId): void {
-    if (id === 'custom' && !this.book.custom) return
-    void this.save({...this.book, active: id})
-  }
-
-  private async importText(): Promise<void> {
-    if (this.busy || !this.ready) return
-    this.busy = true
-    try {
-      const text = await clipboard.read()
-      if (this.closed) return
-      if (!text?.trim()) { this.hint.set('请先在手机复制流程，每行一步'); return }
-      try { this.preview = parseFlow(text) }
-      catch (err) { this.hint.set((err as Error).message); return }
-      this.page.set('preview')
-      this.render()
-    } catch {
-      if (!this.closed) this.hint.set('无法读取剪贴板，请检查宿主授权')
-    } finally { this.busy = false }
-  }
-
-  private usePreview(): void {
-    if (this.preview) void this.save({...this.book, active: 'custom', custom: this.preview,
-      positions: {...this.book.positions, custom: 0}})
-  }
-
-  protected override onInputEvent(event: InputEvent): void {
-    super.onInputEvent(event)
-    if (!(event instanceof IMUEvent) || !this.lease || !this.visible || this.busy ||
-        this.page.get() !== 'card' || event.streamId !== this.lease.streamId) return
-    const a = event.accelerometer
-    if (!a) return
-    const gesture = this.detector.push(a.x, a.y, a.z, a.timestampUs / 1e6)
-    if (gesture) this.move(gesture === 'nod' ? 1 : -1)
-  }
-
-  protected override buildContent(): UI {
-    return Column({justify: 'center', align: 'center'}, [
-      Text({str: this.heading}).style({fontSize: 16, textColor: 0xa0d9b8, height: 24}),
-      this.page.get() === 'library'
-        ? Column({align: 'center'}, [
-            Row({justify: 'center'}, [
-              Button({label: '纸桥试验'}).style({height: 36}).onClick(() => this.select('lab')),
-              Button({label: '燕麦杯'}).style({height: 36}).onClick(() => this.select('kitchen')),
-            ]),
-            Button({label: this.customLabel, disabled: this.noCustom}).style({height: 36}).onClick(() => this.select('custom')),
-          ])
-        : Text({str: this.body, maxLines: 3, gravity: 'center'}).style({
-            width: WIDTH, height: 78, fontSize: 21, textColor: 0xf3fff6,
-          }),
-      Text({str: this.hint, maxLines: 1}).style({height: 22, fontSize: 14, textColor: 0xa5bcad}),
-      this.page.get() === 'card'
-        ? Row({justify: 'center'}, [
-            Button({label: '上一步', disabled: this.backDisabled}).style({height: 36}).onClick(() => this.move(-1)),
-            Button({label: this.advanceLabel}).style({height: 36}).onClick(() => this.move(1, true)),
-            Button({label: '选流程'}).style({height: 36}).onClick(() => this.show('library')),
-          ])
-        : this.page.get() === 'preview'
-        ? Row({justify: 'center'}, [
-            Button({label: '使用此流程'}).style({height: 36}).onClick(() => this.usePreview()),
-            Button({label: '取消'}).style({height: 36}).onClick(() => this.show('library')),
-          ])
-        : Row({justify: 'center'}, [
-            Button({label: '导入文本'}).style({height: 36}).onClick(() => { void this.importText() }),
-            Button({label: '返回当前步骤'}).style({height: 36}).onClick(() => this.show('card')),
-          ]),
-    ]).style({width: WIDTH, height: Dimension.percent(1), background: 0x000000})
+  protected override buildContent():UI {
+    return Column({justify:'center',align:'center'},[
+      Text({str:this.heading,maxLines:1}).style({height:24,fontSize:16,textColor:0xa0d9b8}),
+      Text({str:this.body,maxLines:3,gravity:'center'}).style({width:WIDTH,height:66,fontSize:21,textColor:0xf3fff6}),
+      Text({str:this.hint,maxLines:2,gravity:'center'}).style({width:WIDTH,height:38,fontSize:14,textColor:0xa5bcad}),
+      this.page.get()==='card' ? Row({justify:'center'},[
+        Button({label:'上一步'}).onClick(()=>this.move(-1)),
+        Button({label:this.advanceLabel}).onClick(()=>this.move(1,true)),
+        this.hasRules.get()?Button({label:this.rulesLabel}).onClick(()=>this.show('rules')):Text({str:''}),
+        Button({label:'选流程'}).onClick(()=>this.openShelf()),
+        Button({label:'语音选册'}).onClick(()=>{void this.voice()}),
+      ]) : this.page.get()==='library' ? Column({align:'center'},[
+        Row({justify:'center'},[
+          Button({label:'上一本'}).onClick(()=>this.browse(-1)),Button({label:'打开'}).onClick(()=>this.choose()),
+          Button({label:'下一本'}).onClick(()=>this.browse(1)),Button({label:'语音选册'}).onClick(()=>{void this.voice()}),
+        ]),
+        Row({justify:'center'},[
+          Button({label:'导入文本'}).onClick(()=>{void this.importText()}),Button({label:'手势校准'}).onClick(()=>this.train()),
+          Button({label:'返回'}).onClick(()=>this.show('card')),
+        ]),
+      ]) : this.page.get()==='preview' ? Row({justify:'center'},[
+        Button({label:'使用此流程'}).onClick(()=>this.usePreview()),Button({label:'取消'}).onClick(()=>this.show('library')),
+      ]) : this.page.get()==='rules' ? Row({justify:'center'},[
+        Button({label:'上一条'}).onClick(()=>this.rule(-1)),Button({label:'下一条'}).onClick(()=>this.rule(1)),
+        Button({label:'返回步骤'}).onClick(()=>this.show('card')),
+      ]) : Button({label:'取消校准'}).onClick(()=>this.openShelf()),
+    ]).style({width:WIDTH,height:Dimension.percent(1),background:0x000000})
   }
 }

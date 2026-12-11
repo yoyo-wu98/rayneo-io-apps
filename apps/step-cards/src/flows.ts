@@ -1,11 +1,6 @@
-// 'steps.length' is the completion screen. Each flow owns its own saved position.
-export type FlowId = 'lab' | 'kitchen' | 'custom'
-export interface Flow { title: string; steps: string[] }
-export interface Notebook {
-  active: FlowId
-  positions: Record<FlowId, number>
-  custom: Flow | null
-}
+export type FlowId = 'lab' | 'kitchen' | `manual-${number}`
+export interface Flow { title: string; steps: string[]; requirements?: string[]; stepRequirements?: Record<number, string[]> }
+export interface Notebook { version: 2; active: FlowId; positions: Record<string, number>; manuals: Flow[] }
 
 const builtins: Record<'lab' | 'kitchen', Flow> = {
   lab: {
@@ -30,50 +25,108 @@ const builtins: Record<'lab' | 'kitchen', Flow> = {
 }
 
 export const freshBook = (): Notebook => ({
-  active: 'lab', positions: {lab: 0, kitchen: 0, custom: 0}, custom: null,
+  version:2, active:'lab', positions:{lab:0,kitchen:0}, manuals:[],
 })
 
-export function currentFlow(book: Notebook): Flow {
-  if (book.active === 'custom' && book.custom) return book.custom
-  return builtins[book.active === 'kitchen' ? 'kitchen' : 'lab']
+export function shelf(book: Notebook): {id:FlowId, flow:Flow}[] {
+  return [{id:'lab',flow:builtins.lab},{id:'kitchen',flow:builtins.kitchen},
+    ...book.manuals.map((flow,i)=>({id:`manual-${i}` as const,flow}))]
 }
 
-const MAX_TITLE = 18
-const MAX_STEP = 48
-const MAX_STEPS = 50
+export function currentFlow(book: Notebook): Flow {
+  return shelf(book).find(entry=>entry.id===book.active)!.flow
+}
+
+export function rulesFor(flow: Flow,step: number): string[] {
+  return [...(flow.stepRequirements?.[step] ?? []),...(flow.requirements ?? [])]
+}
+
+function shortText(value: unknown,max: number): value is string {
+  return typeof value==='string' && !!value.trim() && [...value].length<=max
+}
 
 export function parseFlow(text: string): Flow {
-  if (text.length > 8000) throw new Error('文本过长，请拆成几套流程')
-  const lines = text.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-  let title = '我的流程'
-  if (lines[0]?.startsWith('#')) title = (lines.shift() ?? '').replace(/^#+\s*/, '').trim()
-  if (!title || [...title].length > MAX_TITLE) throw new Error('标题请输入 1 至 18 个字')
-  if (!lines.length || lines.length > MAX_STEPS) throw new Error('每行一步，支持 1 至 50 步')
-  const steps = lines.map((line, i) => {
-    const step = line.replace(/^(?:[-*]\s+|\d{1,2}(?:[)）、]|[.．](?!\d))\s*)/, '').trim()
-    if (!step || [...step].length > MAX_STEP) throw new Error('第 ' + (i + 1) + ' 步请输入 1 至 48 个字')
-    return step
-  })
-  return {title, steps}
+  const lines=text.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
+  const title=lines[0]?.startsWith('#') ? lines.shift()!.replace(/^#+\s*/,'').trim() : '我的流程'
+  if (!shortText(title,18)) throw Error('标题请输入 1 至 18 个字')
+  const steps:string[]=[], requirements:string[]=[], stepRequirements:Record<number,string[]>={}
+  for (const line of lines) {
+    if (/^要求\s*[：:]/.test(line)) {
+      const rule=line.replace(/^要求\s*[：:]\s*/,'')
+      if (!shortText(rule,48)) throw Error('每条要求请输入 1 至 48 个字')
+      const group=steps.length ? (stepRequirements[steps.length-1] ??= []) : requirements
+      group.push(rule)
+    } else {
+      const step=line.replace(/^(?:[-*]\s+|\d{1,2}(?:[)）、]|[.．](?!\d))\s*)/,'').trim()
+      if (!shortText(step,48)) throw Error('每步请输入 1 至 48 个字')
+      steps.push(step)
+    }
+  }
+  if (!steps.length || steps.length>50) throw Error('每行一步，每本支持 1 至 50 步')
+  return {title,steps,requirements,stepRequirements}
+}
+
+export function parseManuals(text: string): Flow[] {
+  if (text.length>120000) throw Error('请将这批手册分两次导入')
+  return text.trim().split(/\r?\n(?=\s*#\s*[^#\s])/) .map(parseFlow)
+}
+
+const normal = (s:string) => s.toLowerCase().replace(/[\s\p{P}]/gu,'')
+export function appendManuals(book: Notebook, manuals: Flow[]): Notebook {
+  const titles=new Set(shelf(book).map(e=>normal(e.flow.title)))
+  const positions={...book.positions}
+  for (const [i,flow] of manuals.entries()) {
+    const key=normal(flow.title)
+    if (!key || titles.has(key)) throw Error('手册重名，请改标题：'+flow.title)
+    titles.add(key);positions['manual-'+(book.manuals.length+i)]=0
+  }
+  return {...book,active:`manual-${book.manuals.length}`,positions,manuals:[...book.manuals,...manuals]}
+}
+
+export function spokenManual(book:Notebook, transcript:string): FlowId {
+  const all=shelf(book)
+  const query=normal(transcript).replace(/^(?:请|帮我|我要|我想)*(?:打开|选择|切换到|切换|查看|进入)?/,'')
+  if (!query) throw Error('没听清，请再说一次手册名')
+  const exact=all.find(e=>normal(e.flow.title)===query)
+  if (exact) return exact.id
+  const ordinal=query.match(/^第([一二两三四五六七八九十零\d]+)本(?:手册)?$/)
+  if (ordinal) {
+    const n=ordinal[1].replace(/两/g,'二'), digits='零一二三四五六七八九'
+    const parts=n.split('十')
+    const value=/^\d+$/.test(n)?Number(n):parts.length===2 ? (parts[0]?digits.indexOf(parts[0]):1)*10+(parts[1]?digits.indexOf(parts[1]):0) : digits.indexOf(n)
+    if (all[value-1]) return all[value-1].id
+  }
+  const hits=all.filter(e=>normal(e.flow.title).includes(query) || (e.id==='lab' && query==='纸桥试验'))
+  if (hits.length===1) return hits[0].id
+  throw Error(hits.length ? '有多本相近，请说完整名称或第几本' : '没有找到，请说手册名或第几本')
+}
+
+function validFlow(f:Flow): boolean {
+  const rules=(v:unknown)=>Array.isArray(v)&&v.every(s=>shortText(s,48))
+  return !!f && shortText(f.title,18) && Array.isArray(f.steps) && f.steps.length>0 && f.steps.length<=50 &&
+    f.steps.every(s=>shortText(s,48)) && (f.requirements===undefined || rules(f.requirements)) &&
+    (f.stepRequirements===undefined || (!!f.stepRequirements && typeof f.stepRequirements==='object' &&
+    Object.entries(f.stepRequirements).every(([i,rs])=>/^\d+$/.test(i) && +i<f.steps.length && rules(rs))))
 }
 
 export function restoreBook(raw: unknown): Notebook {
-  if (raw == null) return freshBook()
-  if (typeof raw !== 'string') throw new Error('invalid notebook')
-  const value = JSON.parse(raw) as Notebook
-  if (!value || !value.positions || !['lab','kitchen','custom'].includes(value.active))
-    throw new Error('invalid notebook')
-  if (value.custom !== null) {
-    const f = value.custom
-    if (!f || typeof f.title !== 'string' || !f.title.trim() || [...f.title].length > MAX_TITLE ||
-        !Array.isArray(f.steps) || !f.steps.length || f.steps.length > MAX_STEPS ||
-        !f.steps.every(s => typeof s === 'string' && s.trim() && [...s].length <= MAX_STEP)) throw new Error('invalid custom flow')
+  if (raw==null) return freshBook()
+  if (typeof raw!=='string') throw Error('invalid notebook')
+  const old=JSON.parse(raw)
+  if (!old || !old.positions) throw Error('invalid notebook')
+  let book:Notebook
+  if (old.version===2) book=old
+  else {
+    if (old.version!==undefined || !['lab','kitchen','custom'].includes(old.active) ||
+      (old.custom!==null && !validFlow(old.custom)) || (old.active==='custom' && !old.custom)) throw Error('invalid legacy notebook')
+    book={version:2,active:old.active==='custom'?'manual-0':old.active,
+      manuals:old.custom?[old.custom]:[],positions:{lab:old.positions.lab,kitchen:old.positions.kitchen}}
+    if (old.custom) book.positions['manual-0']=old.positions.custom
   }
-  if (value.active === 'custom' && !value.custom) throw new Error('missing flow')
-  for (const id of ['lab', 'kitchen', 'custom'] as const) {
-    const limit = id === 'custom' ? value.custom?.steps.length ?? 0 : builtins[id].steps.length
-    const index = value.positions[id]
-    if (!Number.isInteger(index) || index < 0 || index > limit) throw new Error('invalid position')
-  }
-  return value
+  if (!Array.isArray(book.manuals) || !book.manuals.every(validFlow)) throw Error('invalid manuals')
+  const entries=shelf(book)
+  if (!entries.some(e=>e.id===book.active) || entries.some(({id,flow})=>{
+    const i=book.positions[id];return !Number.isInteger(i) || i<0 || i>flow.steps.length
+  })) throw Error('invalid progress')
+  return book
 }

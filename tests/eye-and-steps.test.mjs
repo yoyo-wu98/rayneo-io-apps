@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { Locomotion, STRIDE, GAIT_FRAMES } from '../apps/eye-gym/src/locomotion.ts'
 import { COMPANIONS, CompanionAnimator } from '../apps/eye-gym/src/companions.ts'
 import { FIRST, POSES } from '../apps/eye-gym/src/poseCatalog.ts'
-import { parseFlow } from '../apps/step-cards/src/flows.ts'
+import { parseFlow, parseManuals, appendManuals, restoreBook, currentFlow, spokenManual } from '../apps/step-cards/src/flows.ts'
 
 const require = createRequire(new URL('../apps/eye-gym/package.json', import.meta.url))
 const {build} = require('esbuild')
@@ -14,7 +14,7 @@ const words = JSON.parse(readFileSync(new URL('../apps/eye-gym/res/strings/zh-CN
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
 async function host(app, options = {}) {
-  let scene, clean, onVisible, onStop, visible = true, stops = 0
+  let scene, clean, onVisible, onStop, visible = true, stops = 0, watch
   const io = {saved: options.saved ?? null, text: '', failSave: false}
   const state = value => ({get: () => value, set(next) { value = next }, update(fn) { fn(value) }})
   const component = kind => (props, children = []) => ({
@@ -41,7 +41,8 @@ async function host(app, options = {}) {
       isSceneVisible: () => visible,
       onSceneVisibilityChanged(fn) { onVisible = fn; return () => { onVisible = null } },
     },
-    sensors: {imu: {
+    sensors: { deviceMotion: async () => options.motionWatch ? { watch: async cb => { watch=cb; return {cancel(){watch=undefined}} } } : null, imu: {
+      capabilities: async () => ({available:!options.noImu, components:options.rawComponents ?? ['accelerometer'], coordinateFrames:['device'], minFrequencyHz:4, maxFrequencyHz:50}),
       start: async () => { if (options.noImu) throw Error(); return {streamId:1, stop: async () => { stops++ }} },
       onStopped(fn) { onStop = fn; return () => { onStop = null } },
     }},
@@ -94,6 +95,13 @@ async function host(app, options = {}) {
       }
       await flush()
     },
+    sample(acc,gyro,us) {
+      const e=new IMUEvent(0,0,us)
+      e.accelerometer=acc && {...acc,timestampUs:us,clockId:1}
+      e.gyroscope=gyro && {...gyro,timestampUs:us,clockId:2}
+      scene.onInputEvent(e)
+    },
+    watched(acc) { watch?.({acceleration:acc}) },
     disconnect() { onStop?.({streamId:1,target:'glasses',reason:'disconnect'}) },
   }
 }
@@ -102,18 +110,19 @@ test('步骤卡前台停留、手势前后移动、离开恢复、每套流程�
   t.mock.timers.enable({apis:['Date','setInterval','setTimeout'],now:100000})
   const h=await host('step-cards')
   assert.match(h.text(), /纸桥.*1 \/ 5/)
+  h.sample({x:0,y:0,z:9.8},null,1000)
   t.mock.timers.tick(12*3600*1000)
   assert.match(h.text(), /纸桥.*1 \/ 5/)
   await h.gesture('nod',1e6); assert.match(h.text(), /2 \/ 5/)
   await h.gesture('shake',5e6); assert.match(h.text(), /1 \/ 5/)
   await h.click('下一步')
-  await h.click('选流程'); await h.click('燕麦杯'); await h.click('下一步'); await h.click('下一步')
-  await h.click('选流程'); await h.click('纸桥试验'); assert.match(h.text(), /2 \/ 5/)
+  await h.click('选流程'); await h.click('下一本');await h.click('打开'); await h.click('下一步'); await h.click('下一步')
+  await h.click('选流程'); await h.click('上一本');await h.click('打开'); assert.match(h.text(), /2 \/ 5/)
   await h.visible(false); await h.gesture('nod',10e6); assert.match(h.text(), /2 \/ 5/)
   await h.visible(true); assert.equal(h.stops,1)
   h.close()
   const reopened=await host('step-cards',{saved:h.io.saved,noImu:true})
-  assert.match(reopened.text(), /2 \/ 5.*按键/)
+  assert.match(reopened.text(), /2 \/ 5.*传感器/)
   await reopened.click('下一步'); assert.match(reopened.text(), /3 \/ 5/)
   reopened.close()
 })
@@ -433,4 +442,51 @@ test('六个角色在两分钟的四段练习中每次提交均有可见剪影�
       app.close()
     }
   }
+})
+
+
+test('一次自然点头和左右回正各翻一步，静止、仅转头不回正均保持原步',async t=>{
+  t.mock.timers.enable({apis:['Date','setInterval','setTimeout'],now:100000})
+  const h=await host('step-cards',{rawComponents:['accelerometer','gyroscope']})
+  t.after(h.close)
+  const gravity={x:0,y:0,z:9.81}
+  let us=1000000
+  async function phase(x,z,count) {
+    for(let i=0;i<count;i++){h.sample(gravity,{x,y:0,z},us);us+=40000;t.mock.timers.tick(40)}
+    await flush()
+  }
+  await phase(0,0,15);await phase(.85,0,8);await phase(0,0,4)
+  assert.match(h.text(),/1 \/ 5/)
+  await phase(-.85,0,8);assert.match(h.text(),/2 \/ 5/)
+  await phase(0,0,35);await phase(0,-.9,8);await phase(0,0,3)
+  assert.match(h.text(),/2 \/ 5/)
+  await phase(0,.9,8);assert.match(h.text(),/1 \/ 5/)
+})
+
+test('原始流无首个样本时，备用眼镜读数每 250 毫秒仍能前进和回看',async t=>{
+  t.mock.timers.enable({apis:['Date','setInterval','setTimeout'],now:100000})
+  const h=await host('step-cards',{motionWatch:true})
+  t.after(h.close)
+  assert.doesNotMatch(h.text(),/点头前进/)
+  t.mock.timers.tick(3500);await flush()
+  async function pulse(x,y,z){h.watched({x,y,z});t.mock.timers.tick(250);await flush()}
+  for(let i=0;i<4;i++)await pulse(0,0,9.81)
+  await pulse(0,2.2,9.55);await pulse(0,2.6,9.45);await pulse(0,0,9.81)
+  assert.match(h.text(),/2 \/ 5/)
+  for(let i=0;i<6;i++)await pulse(0,0,9.81)
+  await pulse(1.8,0,9.81);await pulse(-1.8,0,9.81);await pulse(0,0,9.81)
+  assert.match(h.text(),/1 \/ 5/)
+  await h.visible(false);assert.equal(h.stops,1)
+})
+
+
+test('旧自定义手册迁移后保持原步，多本导入原子拒绝重名，语音歧义不误选',()=>{
+  const v1={active:'custom',positions:{lab:3,kitchen:2,custom:1},custom:{title:'测量桌面',steps:['对齐直尺','记录']}}
+  const b=restoreBook(JSON.stringify(v1))
+  assert.equal(currentFlow(b).title,'测量桌面');assert.equal(b.positions[b.active],1)
+  const more=appendManuals(b,parseManuals('# 测量书架\n要求：先清空书架\n放好直尺\n要求：保持水平\n# 收纳\n收起直尺'))
+  assert.equal(more.manuals.length,3);assert.equal(restoreBook(JSON.stringify(more)).positions['manual-0'],1)
+  assert.equal(spokenManual(more,'请打开第四本。'),'manual-1');assert.throws(()=>spokenManual(more,'测量'),/多本/)
+  assert.throws(()=>spokenManual(more,'不存在'),/没有找到/)
+  assert.throws(()=>appendManuals(more,parseManuals('# 新册\n第一步\n# 收纳\n下一步')),/重名/);assert.equal(more.manuals.length,3)
 })
