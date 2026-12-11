@@ -7,3 +7,4 @@
 {"version":"0.1.0+1","source":"wearer","result":"点头和摇头均未翻步。"}
 {"version":"0.2.0+4","source":"wearer","result":"点头可触发，所需幅度过大。"}
 {"version":"0.2.1+5","source":"wearer","result":"轻点头前进，摇头回看。"}
+{"version":"0.2.1+5","source":"wearer","result":"选择语音选册，说「打开酸奶燕麦杯」，眼镜打开了对应手册。"}
