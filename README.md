@@ -24,4 +24,8 @@
 
 [眼操工程与构建方式](apps/eye-gym/) · [版本对比](docs/眼操版本对比.md) · [已知问题与日志](docs/diagnostics/) · [眼操后续工作](ROADMAP.md)
 
-[查看仓库内的项目总目录与进度](PROJECTS.md)
+## 步骤卡演示
+
+![步骤卡前进和回看，导入两本操作手册，再按书名切换](apps/step-cards/media/demo.gif)
+
+[步骤卡导入教程](apps/step-cards/README.md#一次导入多本手册) · [下载步骤卡](https://github.com/yoyo-wu98/rayneo-io-apps/releases/download/step-cards-v0.2.1-build5/step-cards.rpk) · [所有项目与进度](PROJECTS.md)
