@@ -1,8 +1,22 @@
 # 眼保健操
 
-![狸花猫沿弧线转身](../../docs/media/cat.gif)
+跟着镜片上的搭档移动目光，一轮两分钟。把 [眼保健操 RPK](../../dist/eye-gym.rpk) 传到手机，在雷鸟 AI App 的 DevTool 中选「导入 RPK」，连接眼镜后启动，在「换搭档」里选择角色。
 
-[全部角色演示](../../README.md#角色演示) · [下载眼保健操](../../dist/eye-gym.rpk) · [项目总目录](../../PROJECTS.md)
+## 角色演示
+
+![狸花猫左右跟随并转身](../../docs/media/cat.gif)
+
+[狸花猫原图](../../docs/media/cat.png)
+
+![小灵缇沿弧线转身](../../docs/media/hound.gif)
+
+[小灵缇原图](../../docs/media/hound.png)
+
+![纸飞机环绕转弯](../../docs/media/plane.gif)
+
+[纸飞机原图](../../docs/media/plane.png)
+
+## 练习与控制
 
 0.6.2+32 有四段练习，依次为环绕、画八字、左右扫视和漫游。每段 30 秒，一轮两分钟。左上圆环显示整轮进度，底部以低亮度绿色显示倒计时、暂停、下一段和换搭档。角色在控制栏上方移动，预留 34 像素。
 
@@ -13,3 +27,5 @@
 纸飞机在慢游模式另有设备端动画，每段从三条预生成轨迹选择一条，共十二条。折纸轮廓简化为四个多边形。播放器报告就绪后才交接，加载出错或等待超过十二秒时继续使用剪影。真机佩戴者确认纸飞机持续可见、移动流畅，同次 Host 采样可见 `Custom` 图层。尚未测量镜片实际帧率。
 
 安装依赖后运行 `npm run check` 和 `npm run build`。使用 Pillow 运行 `python3 art/sprites.py` 可重新生成剪影素材。在项目使用的 Node 24 下运行 `node --experimental-transform-types art/plane_tracks.mts` 可重新生成纸飞机播放资源。[剪影原稿](art/silhouettes.py) · [姿态编排](src/companions.ts) · [位移和步态](src/locomotion.ts)
+
+[版本对比](../../docs/眼操版本对比.md) · [已知问题与日志](../../docs/diagnostics/) · [后续工作](../../ROADMAP.md) · [项目总目录](../../PROJECTS.md)
