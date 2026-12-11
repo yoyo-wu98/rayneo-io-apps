@@ -1,0 +1,2 @@
+{"process":"lvgl_host","os":"macOS 15.7.3","exception":"EXC_BREAKPOINT","signal":"SIGTRAP","topFrames":["_libsecinit_appsandbox.cold.6","_libsecinit_appsandbox","_os_activity_initiate_impl","_libsecinit_initializer","libSystem_initializer"]}
+{"process":"lvgl_host","os":"macOS 15.7.3","exception":"EXC_BREAKPOINT","signal":"SIGTRAP","topFrames":["_libsecinit_appsandbox.cold.6","_libsecinit_appsandbox","_os_activity_initiate_impl","_libsecinit_initializer","libSystem_initializer"]}

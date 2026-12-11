@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>全天智记 · 文本校订</title>
+<style>
+:root{color-scheme:light;--ink:#152f29;--paper:#f5f4ef;--accent:#1b5947}*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.6 "Source Sans 3","PingFang SC",sans-serif}
+main{max-width:1100px;margin:7vh auto;padding:0 5vw}h1{font-size:clamp(28px,4vw,44px);font-weight:600;letter-spacing:-.04em;margin:0}
+header p{color:#536a60;margin:8px 0 24px}.bar{border-block:1px solid #bac7bf;padding:14px 0;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+button{cursor:pointer;border:1px solid var(--accent);padding:9px 17px;border-radius:5px;color:var(--accent);background:transparent;font:inherit}
+#save{background:var(--accent);color:white}button:disabled{opacity:.45;cursor:default}button:focus-visible,textarea:focus-visible{outline:3px solid #7ea494;outline-offset:2px}
+#status{font-size:14px;color:#50675d;margin-left:auto}.panes{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:26px}
+label{display:block;font-weight:600;margin-bottom:8px}textarea{display:block;resize:vertical;width:100%;min-height:44vh;padding:16px;border:1px solid #bac7bf;border-radius:5px;background:#fff;color:var(--ink);font:17px/1.85 "PingFang SC",sans-serif}
+@media(max-width:680px){main{margin:24px auto}.panes{grid-template-columns:1fr}textarea{min-height:22vh}#status{margin:0}}
+</style>
+<main>
+<header><h1>全天智记 · 文本校订</h1><p>粘贴从雷鸟 App 复制的文字，或打开 UTF-8 文本。修订稿保存在你选择的下载位置。</p></header>
+<div class="bar"><input id="file" type="file" accept=".txt,.md,text/plain,text/markdown" hidden><button id="open">打开文本</button><button id="start">从原文生成修订稿</button><button id="save" disabled>下载修订稿</button><span id="status" role="status">本地处理</span></div>
+<div class="panes"><section><label for="source">导入原文</label><textarea id="source" placeholder="在这里粘贴原文"></textarea></section><section><label for="draft">修订稿</label><textarea id="draft" placeholder="在这里校对人名、金额和待办"></textarea></section></div>
+</main>
+<script>
+const get = id => document.getElementById(id)
+const source = get('source'), draft = get('draft'), status = get('status')
+let filename = '全天智记', extension = 'txt', dirty = false
+function changed() { dirty = true; get('save').disabled = !draft.value; status.textContent = '有未下载的修订' }
+function mayReplace() { return !dirty || confirm('替换当前尚未下载的修订稿？') }
+function begin() { draft.value = source.value; changed(); draft.focus() }
+source.oninput = () => { filename = '全天智记'; extension = 'txt' }
+draft.oninput = changed
+get('start').onclick = () => { if (source.value && mayReplace()) begin() }
+get('open').onclick = () => get('file').click()
+get('file').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ''
+  if (!file || !mayReplace()) return
+  if (!/\.(md|txt)$/i.test(file.name) || file.size > 5 * 1024 * 1024) { status.textContent = '请选择 5 MB 以内的 TXT 或 MD 文件'; return }
+  try {
+    const value = new TextDecoder('utf-8', { fatal:true }).decode(await file.arrayBuffer())
+    source.value = value; filename = file.name.replace(/\.[^.]+$/, ''); extension = /\.md$/i.test(file.name) ? 'md' : 'txt'; begin()
+  } catch { status.textContent = '打开失败，请使用 UTF-8 文本或粘贴原文' }
+}
+get('save').onclick = () => {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([draft.value], {type:'text/plain;charset=utf-8'}))
+  link.download = filename + '-修订.' + extension; link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1500)
+  dirty = false; status.textContent = '已生成修订文件'
+}
+window.onbeforeunload = e => { if (dirty) { e.preventDefault(); e.returnValue = '' } }
+</script>
+</html>

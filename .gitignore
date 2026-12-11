@@ -1,0 +1,16 @@
+node_modules/
+build/
+*.jks
+*.keystore
+*.pem
+.DS_Store
+__pycache__/
+*.pyc
+.agents/
+.claude/
+.codex/
+.cursor/
+.mcp.json
+.env
+.env.*
+dist/rayneo-io-devkit.zip

@@ -1,0 +1,8 @@
+{"type":"deploy.status","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"verifying","eventSeq":67}
+{"type":"deploy.status","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"prepared","eventSeq":68}
+{"type":"deploy.status","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"switching","elapsedMs":47,"eventSeq":69}
+{"type":"deploy.status","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"prepared","elapsedMs":0,"eventSeq":70}
+{"type":"deploy.status","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"staged","elapsedMs":9,"eventSeq":71}
+{"type":"deploy.status","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"installed","elapsedMs":228,"eventSeq":72}
+{"type":"deploy.status","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"runtime_started","elapsedMs":465,"eventSeq":73}
+{"type":"deploy.result","buildId":"4-782e2933159f","appId":"com.devzone.eyegym","phase":"running","ok":true,"elapsedMs":3160,"firstFrame":"submitted","eventSeq":75}

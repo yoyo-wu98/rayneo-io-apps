@@ -1,0 +1,23 @@
+{"source":"DevTool summary / UI probe","observed_utc":"2026-12-11T17:24:03.076Z","excerpt":"ring click {'ok': True}"}
+{"source":"DevTool summary / UI probe","observed_utc":"2026-12-11T17:24:03.076Z","excerpt":"lost 7.35 67 False None"}
+{"source":"DevTool summary / UI probe","observed_utc":"2026-12-11T17:24:03.076Z","excerpt":"duration 7.3 distinct poses 4 positions 8 menu seen False ring returned False"}
+{"source":"DevTool summary / UI probe","observed_utc":"2026-12-11T17:33:35.503Z","excerpt":"RESULT ['0.8.2+28'] staged None None 10 Received; auto-run is paused"}
+{"source":"DevTool summary / UI probe","observed_utc":"2026-12-11T17:33:35.503Z","excerpt":"RESULT ['0.8.2+28'] running None submitted 5548"}
+{"source":"DevTool summary / UI probe","observed_utc":"2026-12-11T17:33:35.503Z","excerpt":"RESULT ['0.8.3+29'] rolled_back LAUNCH_FAILED None 12084 FIRST_FRAME_TIMEOUT: Engine started but no first-frame completion arrived from the active display channel"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"667 deploy.result staged ['0.8.2+28']"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"668 deploy.status staged []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"669 deploy.status prepared []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"670 deploy.status staged []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"671 deploy.status switching []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"672 deploy.status installed []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"673 deploy.status runtime_started []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"675 deploy.result running ['0.8.2+28']"}
+{"type":"runtime.error","buildId":"36-483016499f61","appId":"com.devzone.eyegym","eventSeq":682,"message":"[main] HOST_ERROR"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"700 deploy.status prepared []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"701 deploy.status switching []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"702 deploy.status prepared []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"703 deploy.status staged []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"704 deploy.status installed []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"706 deploy.status runtime_started []"}
+{"source":"DevTool event summary","observed_utc":"2026-12-11T17:33:58.743Z","excerpt":"708 deploy.result rolled_back ['0.8.3+29']"}
+{"type":"runtime.error","buildId":"36-483016499f61","appId":"com.devzone.eyegym","eventSeq":709,"message":"[main] HOST_ERROR"}

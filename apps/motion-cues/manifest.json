@@ -1,0 +1,8 @@
+{
+  "package": "com.devzone.motioncues",
+  "version": "0.2.0+2",
+  "name": "@string/app_name",
+  "lang": "system",
+  "icon": "res/app_icon.svg",
+  "permissions": ["sensors"]
+}

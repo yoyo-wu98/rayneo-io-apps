@@ -1,0 +1,12 @@
+{
+  "package": "com.devzone.spendledger",
+  "version": "0.1.0+1",
+  "name": "@string/app_name",
+  "lang": "system",
+  "icon": "res/app_icon.svg",
+  "permissions": [
+    "microphone",
+    "sensors",
+    "clipboard"
+  ]
+}

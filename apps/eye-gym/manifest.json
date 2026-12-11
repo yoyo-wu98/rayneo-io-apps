@@ -1,0 +1,10 @@
+{
+  "package": "com.devzone.eyegym",
+  "version": "0.6.2+32",
+  "name": "@string/app_name",
+  "lang": "system",
+  "icon": "res/app_icon.svg",
+  "permissions": [
+    "sensors"
+  ]
+}

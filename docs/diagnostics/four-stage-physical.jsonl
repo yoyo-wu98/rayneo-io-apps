@@ -1,0 +1,15 @@
+{"t":0.3,"scene":80,"shown":true,"text":["1/4　环绕　30s","暂停","下一段","换搭档"],"ring":"@ring/p0.png","actor":true}
+{"t":8.7,"scene":80,"shown":true,"text":["1/4　环绕　22s","暂停","下一段","换搭档"],"ring":"@ring/p4.png","actor":true}
+{"t":17.1,"scene":80,"shown":true,"text":["1/4　环绕　13s","暂停","下一段","换搭档"],"ring":"@ring/p8.png","actor":true}
+{"t":25.5,"scene":80,"shown":true,"text":["1/4　环绕　5s","暂停","下一段","换搭档"],"ring":"@ring/p12.png","actor":true}
+{"t":34.9,"scene":80,"shown":true,"text":["2/4　画八字　27s","暂停","下一段","换搭档"],"ring":"@ring/p16.png","actor":true}
+{"t":43.4,"scene":80,"shown":true,"text":["2/4　画八字　17s","暂停","下一段","换搭档"],"ring":"@ring/p21.png","actor":true}
+{"t":51.9,"scene":80,"shown":true,"text":["2/4　画八字　9s","暂停","下一段","换搭档"],"ring":"@ring/p25.png","actor":true}
+{"t":60.1,"scene":80,"shown":true,"text":["3/4　左右扫视　30s","暂停","下一段","换搭档"],"ring":"@ring/p30.png","actor":true}
+{"t":68.6,"scene":80,"shown":true,"text":["3/4　左右扫视　22s","暂停","下一段","换搭档"],"ring":"@ring/p34.png","actor":true}
+{"t":77.0,"scene":80,"shown":true,"text":["3/4　左右扫视　13s","暂停","下一段","换搭档"],"ring":"@ring/p38.png","actor":true}
+{"t":85.3,"scene":80,"shown":true,"text":["3/4　左右扫视　5s","暂停","下一段","换搭档"],"ring":"@ring/p42.png","actor":true}
+{"t":93.7,"scene":80,"shown":true,"text":["4/4　轻轻漫游　27s","暂停","下一段","换搭档"],"ring":"@ring/p46.png","actor":true}
+{"t":102.1,"scene":80,"shown":true,"text":["4/4　轻轻漫游　18s","暂停","下一段","换搭档"],"ring":"@ring/p51.png","actor":true}
+{"t":110.6,"scene":80,"shown":true,"text":["4/4　轻轻漫游　10s","暂停","下一段","换搭档"],"ring":"@ring/p55.png","actor":true}
+{"t":119.0,"scene":80,"shown":true,"text":["4/4　轻轻漫游　1s","暂停","下一段","换搭档"],"ring":"@ring/p59.png","actor":true}
