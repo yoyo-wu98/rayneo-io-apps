@@ -8,8 +8,8 @@ const builtins: Record<'lab' | 'kitchen', Flow> = {
     steps: [
       '把两本等高的书相隔 10 厘米放好。',
       '把一张纸平铺在两本书上，搭成纸桥。',
-      '在桥中央逐枚放硬币，记下纸桥下垂前的枚数。',
-      '取另一张同样的纸，沿长边折成手风琴状，保持桥跨相同。',
+      '在桥中央一枚枚放硬币，记下纸桥下垂前放了多少枚。',
+      '把另一张同样的纸沿长边来回折叠，搭在原来的两本书上。',
       '在相同位置逐枚放入同样的硬币，记录枚数并比较两座纸桥。',
     ],
   },
@@ -98,7 +98,7 @@ export function spokenManual(book:Notebook, transcript:string): FlowId {
   }
   const hits=all.filter(e=>normal(e.flow.title).includes(query) || (e.id==='lab' && query==='纸桥试验'))
   if (hits.length===1) return hits[0].id
-  throw Error(hits.length ? '有多本相近，请说完整名称或第几本' : '没有找到，请说手册名或第几本')
+  throw Error(hits.length ? '多本手册的名称相近，请说全名或第几本' : '没有找到，请说手册名或第几本')
 }
 
 function validFlow(f:Flow): boolean {

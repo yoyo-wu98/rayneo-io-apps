@@ -55,7 +55,7 @@ export class SpendScene extends UIScene {
       }
       if (!this.alive) return
       this.ready = true
-      this.renderCurrent('选择一条来源')
+      this.renderCurrent('可口述一笔交易，也可粘贴短信或通知')
       const lease = await sensors.imu.start({target: 'glasses', components: ['accelerometer'], frequencyHz: 50})
       if (this.alive) this.lease = lease
       else await lease.stop()
@@ -67,10 +67,10 @@ export class SpendScene extends UIScene {
     const item = this.queue[0]
     if (item) {
       this.heading.set(item.flow + ' ¥' + money(item.cents) + ' · ' + item.source)
-      this.detail.set((item.merchant || '商户未识别') + ' · ' + new Date(item.time).toLocaleTimeString())
+      this.detail.set((item.merchant || '未识别出商家') + ' · ' + new Date(item.time).toLocaleTimeString())
       const possible = relation(item, this.book.entries) === 'possible'
-      this.periodLabel.set(possible ? (this.separate ? '切回合并' : '另算一笔') : '日 / 月')
-      this.hint.set(possible ? (this.separate ? '点头新增一笔 · 摇头忽略' : '疑似重复 · 点头合并 · 摇头忽略') : '点头入账 · 摇头或等待 30 秒跳过')
+      this.periodLabel.set(possible ? (this.separate ? '合并为一笔' : '另算一笔') : '日 / 月')
+      this.hint.set(possible ? (this.separate ? '点头单独记一笔 · 摇头忽略' : '疑似重复 · 点头合并 · 摇头忽略') : '点头入账 · 摇头或等待 30 秒跳过')
       return
     }
     this.periodLabel.set('日 / 月')
@@ -85,7 +85,7 @@ export class SpendScene extends UIScene {
     while (this.queue.length && (relation(this.queue[0], this.book.entries) === 'same' ||
       identity(this.queue[0]).some(k => this.book.ignored.includes(k)))) {
       this.queue.shift()
-      message = '已过滤重复凭证'
+      message = '已跳过重复的交易'
     }
     this.renderCurrent(message)
     if (!this.queue.length) return
@@ -116,7 +116,7 @@ export class SpendScene extends UIScene {
       }
       if (this.alive) {
         this.queue = receipts
-        this.next('没有识别到可记账的单笔人民币收支')
+        this.next('没找到交易金额，请提供一笔人民币交易')
       }
     } catch {
       if (this.speechId) await speechRecognition.cancel(this.speechId).catch(() => {})
@@ -169,7 +169,7 @@ export class SpendScene extends UIScene {
             return
           }
           this.period = this.period === 'day' ? 'month' : 'day'
-          this.renderCurrent('仅统计已点头的交易')
+          this.renderCurrent('只统计点头确认过的交易')
         }),
       ]),
     ]).style({background: 0x000000})

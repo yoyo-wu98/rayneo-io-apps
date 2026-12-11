@@ -1,19 +1,4 @@
-/**
- * ReaderScene.ts — 盯着看类 UI 的第一个落地场景：镜上阅读器。
- *
- * 需求对齐：「用户打开了阅读器等任何需要盯着看的 UI 就强制启动防晕眩」。
- * 本场景即"盯着看"场景的参考实现，并确立常驻架构约定：
- *
- *   - 进入即强制开防晕眩：档位锁 ≥ 弱，不允许关闭（对比主页可全关）
- *   - 点阵作为阅读层的常驻叠加，与内容同一画布绘制，零合成歧义
- *   - 后续任何"盯着看"场景（提词器/网页/代码阅读）复用同一模式：
- *     持有 MotionFilter + drawDotField + forcePolicy
- *
- * 交互：
- *   左 1/4 点击  上一页
- *   右 1/4 点击  下一页
- *   中间区域     切换 弱 ↔ 强（强制档，不给"关"）
- */
+/** 内置阅读器。点左侧或右侧翻页，点中间切换提示点的强弱。 */
 import {
   IMUEvent,
   InputEvent,
@@ -186,14 +171,14 @@ export class ReaderScene extends UIScene {
           canvas.drawText(textPaint, line, (w - lw) / 2, y, y + FONT_SIZE * 0.8)
         })
 
-        // 2) 页码 + 强制档标识（"防晕眩·强制"）
+        // 2) 页码和提示点强度
         const metaPaint: Paint = { color: MUTED_COLOR, alpha: 0.8 }
         const total = this.pages.length
         const idx = this.view.get().pageIndex + 1
         const levelLabel = LEVELS[FORCED_MIN + this.forcedLevel.get()].label
         const pageMeta = `${idx}/${total}`
         canvas.drawText(metaPaint, pageMeta, (w - canvas.measureText(pageMeta, style).width) / 2, h - 14, h - 4)
-        canvas.drawText(metaPaint, `防晕眩·强制·${levelLabel}`, PAGE_PAD_X, h - 14, h - 4)
+        canvas.drawText(metaPaint, `提示点 · ${levelLabel}`, PAGE_PAD_X, h - 14, h - 4)
 
         // 3) 常驻运动点阵（强制 ≥ 弱）
         drawDotField(canvas, {

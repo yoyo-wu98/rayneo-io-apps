@@ -28,7 +28,7 @@ export interface DayLedger {
   exercises: ExerciseRecord[]
 }
 
-/** 每日消耗预算（基础代谢+日常活动估值），v0.2 设置页可调 */
+/** 每日示例预算，用于计算当日剩余额度 */
 export const DEFAULT_BUDGET = 2000
 
 export function todayKey(): string {

@@ -172,12 +172,12 @@ export class StepScene extends UIScene {
     try{
       const caps=await speechRecognition.capabilities()
       if(epoch!==this.voiceEpoch)return
-      if(!caps.available)throw Error('语音不可用，请检查宿主麦克风权限')
+      if(!caps.available)throw Error('无法使用语音，请检查手机应用的麦克风权限')
       const {sessionId}=await speechRecognition.start({source:'default',language:'zh-CN'})
       if(epoch!==this.voiceEpoch){await speechRecognition.cancel(sessionId);return}
       this.voiceId=sessionId
       this.voiceTimer=setTimeout(()=>{void this.finishVoice(epoch,sessionId)},Math.min(5000,caps.maxDurationMs||5000))
-    }catch{if(epoch===this.voiceEpoch){this.cancelVoice();this.render();this.hint.set('语音未启动，请检查宿主麦克风权限')}}
+    }catch{if(epoch===this.voiceEpoch){this.cancelVoice();this.render();this.hint.set('语音未启动，请检查手机应用的麦克风权限')}}
   }
   private async finishVoice(epoch:number,id:string):Promise<void> {
     try{
@@ -204,7 +204,7 @@ export class StepScene extends UIScene {
         try{
           const profile=capture.profile()
           this.head.setProfile(profile);this.show('card')
-          void storage.set(CALIBRATION,JSON.stringify(profile)).catch(()=>{if(!this.closed)this.hint.set('校准仅在本次生效，保存失败')})
+          void storage.set(CALIBRATION,JSON.stringify(profile)).catch(()=>{if(!this.closed)this.hint.set('本次校准有效，设置未能保存')})
         }catch(err){this.openShelf();this.hint.set(err instanceof Error?err.message:'请再校准一次')}
       }
     }

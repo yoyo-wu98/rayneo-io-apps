@@ -1,13 +1,7 @@
 /**
- * WhereIsScene.ts — 「在哪儿」物品守护主场景。
- *
- * 守护循环：7 秒一轮语音识别（onResult 流式累积 → finish 合并），
- * 每段话同时做两件事：
- *   1) 命中放置/携带句式 → 提取物品 + 语义地点，抓 GPS，存「最后提及」台账（含 15s 上下文）
- *   2) 命中查询句式 → 弹卡片：物品最后出现的时间/坐标/当时说了什么
- *
- * 交互：点按 = 物品列表；卡片中点头/点按 = 返回守护；守护中摇头 = 看列表。
- * 说明：沙箱无唤醒词 API，"自动"= app 打开期间的持续守护；真常驻待平台开放。
+ * 「在哪儿」每七秒识别一轮语音。听到物品和放置地点时保存记录，
+ * 并尝试获取坐标。听到查询时，显示上次记录的时间、位置和原话。
+ * 语音识别只在前台运行。用户可以点按或摇头查看列表。
  */
 import {
   Custom,
@@ -48,7 +42,7 @@ const C_WARN = 0xffb347
 @State
 class WhereIsState {
   mode: Mode = 'guard'
-  /** 守护页状态行（flash 消息或默认文案） */
+  /** 记录页状态行（flash 消息或默认文案） */
   status = ''
   /** 最近一条识别文本（滚动显示"我在听"的证据） */
   heard = ''
@@ -105,7 +99,7 @@ export class WhereIsScene extends UIScene {
       if (this.flashTimer) clearTimeout(this.flashTimer)
     })
     this.s.update((d) => {
-      d.status = '守护中 · 说出物品自动记录'
+      d.status = '请说物品放在哪里'
     })
     this.pulseTimer = setInterval(() => {
       this.s.update((d) => {
@@ -127,7 +121,7 @@ export class WhereIsScene extends UIScene {
     void this.guardLoop()
   }
 
-  // ---------- 守护循环 ----------
+  // ---------- 语音识别循环 ----------
 
   private async guardLoop(): Promise<void> {
     while (this.guarding) {
@@ -136,7 +130,7 @@ export class WhereIsScene extends UIScene {
       } catch (err) {
         console.error('[whereis] listen cycle failed', err)
         if (!this.alive) return
-        this.flash('聆听失败，重试中…', false)
+        this.flash('语音识别失败，正在重试…', false)
         await sleep(1500)
       }
     }
@@ -196,7 +190,7 @@ export class WhereIsScene extends UIScene {
       }
       if (utt.isNew) {
         this.pending = mention
-        // 新物品：停下来等确认（守护循环本轮结束后仍会继续）
+        // 新物品：停下来等确认（语音识别循环本轮结束后仍会继续）
         this.proposeItem(utt.item)
         break
       } else {
@@ -278,13 +272,13 @@ export class WhereIsScene extends UIScene {
         d.cardFound = false
         d.cardTitle = item
         d.cardTime = '还没有记录'
-        d.cardWhere = '用东西时顺口说一句'
+        d.cardWhere = '放下物品时，说出它的位置'
         d.cardTranscript = '比如："我的钥匙放在包里了"'
         return
       }
       d.cardFound = true
       d.cardTitle = rec.name
-      d.cardTime = `最后提及 ${relTime(rec.mentionTs)}`
+      d.cardTime = `上次记录 ${relTime(rec.mentionTs)}`
       d.cardWhere = [
         rec.placeHint ? `在${rec.placeHint}` : null,
         rec.lat != null && rec.lon != null
@@ -293,7 +287,7 @@ export class WhereIsScene extends UIScene {
       ]
         .filter(Boolean)
         .join(' · ')
-      d.cardTranscript = rec.transcript || '（无上下文）'
+      d.cardTranscript = rec.transcript || '没有保存当时说的话'
     })
   }
 
@@ -330,14 +324,14 @@ export class WhereIsScene extends UIScene {
       const mode = this.s.get().mode
       if (mode === 'guard') void this.showList()
       else if (mode === 'card' || mode === 'list') this.toGuard()
-      // propose 模式：点按不动作，防误触——必须点头或摇头表态
+      // 等待确认时忽略点按，用点头保存或摇头跳过
     }
   }
 
   private toGuard(): void {
     this.s.update((d) => {
       d.mode = 'guard'
-      d.status = '守护中 · 说出物品自动记录'
+      d.status = '请说物品放在哪里'
     })
   }
 
@@ -348,7 +342,7 @@ export class WhereIsScene extends UIScene {
     if (this.flashTimer) clearTimeout(this.flashTimer)
     this.flashTimer = setTimeout(() => {
       this.s.update((d) => {
-        if (d.mode === 'guard') d.status = '守护中 · 说出物品自动记录'
+        if (d.mode === 'guard') d.status = '请说物品放在哪里'
       })
     }, 2200)
     void ok
@@ -437,16 +431,16 @@ export class WhereIsScene extends UIScene {
     st.listRows.slice(0, 5).forEach((row, i) => {
       canvas.drawText({ color: i === 0 ? C_ACCENT : C_MUTE }, row.slice(0, 34), 16, 40 + i * 24, 54 + i * 24)
     })
-    this.center(canvas, '点按返回守护', h - 20, 12, C_MUTE, 0.7)
+    this.center(canvas, '点按返回记录页', h - 20, 12, C_MUTE, 0.7)
   }
 
   private drawPropose(canvas: Canvas, w: number, h: number, st: WhereIsView): void {
     void w
-    this.center(canvas, '新物品？', 14, 16, C_WARN)
+    this.center(canvas, '记下这个新物品？', 14, 16, C_WARN)
     this.center(canvas, st.pendingItem, 44, 30, C_TEXT)
-    this.center(canvas, '点头 = 记住它（本次提及一并记录）', 96, 13, C_ACCENT)
-    this.center(canvas, '摇头 = 忽略', 116, 13, C_MUTE)
-    this.center(canvas, '守护已暂停，等你表态', h - 20, 11, C_MUTE, 0.6)
+    this.center(canvas, '点头保存物品和这次记录', 96, 13, C_ACCENT)
+    this.center(canvas, '摇头跳过', 116, 13, C_MUTE)
+    this.center(canvas, '确认前已暂停听取语音', h - 20, 11, C_MUTE, 0.6)
   }
 }
 

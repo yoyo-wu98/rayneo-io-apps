@@ -1,9 +1,5 @@
-/**
- * llmClient.ts — OpenAI 兼容接口的热量估算客户端（fetch 实现）。
- *
- * 配置存放在 storage 'llm:config'（v0.2 提供设置页，目前手改 storage 或代码默认值）。
- * 无配置 / 调用失败时返回 null，调用方回退到 nutrition.ts 本地估算——
- * 保证真机开箱即玩（demo 模式），接上自己的 API key 后走大模型精算。
+/** 通过兼容 OpenAI 的接口估算菜品热量。配置保存在 llm:config。
+ * 缺少配置或请求失败时返回 null，由调用方改用本地菜表。
  */
 
 import type { Estimate } from './nutrition'

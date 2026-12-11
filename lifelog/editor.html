@@ -16,7 +16,7 @@ label{display:block;font-weight:600;margin-bottom:8px}textarea{display:block;res
 @media(max-width:680px){main{margin:24px auto}.panes{grid-template-columns:1fr}textarea{min-height:22vh}#status{margin:0}}
 </style>
 <main>
-<header><h1>全天智记 · 文本校订</h1><p>粘贴明文，或打开 UTF-8 TXT、Markdown 文件。智记原始记录需要解码、解密，完整流程仍待实测。</p></header>
+<header><h1>全天智记 · 文本校订</h1><p>粘贴文字，或打开 UTF-8 编码的 TXT、Markdown 文件。眼镜里的原始记录要先解码、解密，这一步还没有用真实记录验证。</p></header>
 <div class="bar"><input id="file" type="file" accept=".txt,.md,text/plain,text/markdown" hidden><button id="open">打开文本</button><button id="start">从原文生成修订稿</button><button id="save" disabled>下载修订稿</button><span id="status" role="status">本地处理</span></div>
 <div class="panes"><section><label for="source">导入原文</label><textarea id="source" placeholder="在这里粘贴原文"></textarea></section><section><label for="draft">修订稿</label><textarea id="draft" placeholder="在这里校对人名、金额和待办"></textarea></section></div>
 </main>
@@ -24,8 +24,8 @@ label{display:block;font-weight:600;margin-bottom:8px}textarea{display:block;res
 const get = id => document.getElementById(id)
 const source = get('source'), draft = get('draft'), status = get('status')
 let filename = '全天智记', extension = 'txt', dirty = false
-function changed() { dirty = true; get('save').disabled = !draft.value; status.textContent = '有未下载的修订' }
-function mayReplace() { return !dirty || confirm('替换当前尚未下载的修订稿？') }
+function changed() { dirty = true; get('save').disabled = !draft.value; status.textContent = '修改尚未下载' }
+function mayReplace() { return !dirty || confirm('当前修改尚未下载。要替换这份修订稿吗？') }
 function begin() { draft.value = source.value; changed(); draft.focus() }
 source.oninput = () => { filename = '全天智记'; extension = 'txt' }
 draft.oninput = changed

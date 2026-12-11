@@ -1,5 +1,5 @@
 /**
- * MotionCuesScene.ts — 防晕眩运动提示（Vehicle Motion Cues for RayNeo iO）。
+ * MotionCuesScene.ts — 运动提示点（Vehicle Motion Cues for RayNeo iO）。
  *
  * 数据流：
  *   onCreate            -> sensors.imu.start({target:'glasses', 50Hz})
@@ -47,7 +47,7 @@ export class MotionCuesScene extends UIScene {
   /** 点阵位移 + 强度，绑到 Custom 节点驱动重绘 */
   private readonly offset = state(new OffsetState())
   private readonly levelIndex = state(1) // 默认"弱"
-  private readonly hint = state('点左区进阅读器 · 其余切档')
+  private readonly hint = state('点左侧阅读，点其他位置调强弱')
 
   private readonly filter = new MotionFilter(defaultConfig(1 / IMU_HZ))
   private alive = true
@@ -82,7 +82,7 @@ export class MotionCuesScene extends UIScene {
       return
     }
     if (event instanceof TouchEvent && event.phase === 'start') {
-      // 左 1/4 = 进入阅读器（盯着看场景，防晕眩强制启动）
+      // 左 1/4 = 进入阅读器，默认显示弱档提示点
       if (event.x < this.width.get() * 0.25) {
         void appContext.runScene(ReaderScene)
         return
@@ -100,9 +100,9 @@ export class MotionCuesScene extends UIScene {
       })
       if (!this.alive) { await lease.stop(); return }
       this.lease = lease
-      this.flashHint(`防晕眩 · ${LEVELS[this.levelIndex.get()].label}`)
+      this.flashHint(`提示点 · ${LEVELS[this.levelIndex.get()].label}`)
     } catch (err) {
-      this.flashHint('IMU 不可用：请检查传感器权限')
+      this.flashHint('无法读取运动数据，请检查传感器权限')
       console.error('[motion-cues] imu start failed', err)
     }
   }
@@ -120,13 +120,13 @@ export class MotionCuesScene extends UIScene {
     if (LEVELS[next].key === 'off') {
       this.offset.set(new OffsetState())
     }
-    this.flashHint(`防晕眩 · ${LEVELS[next].label}`)
+    this.flashHint(`提示点 · ${LEVELS[next].label}`)
   }
 
   private flashHint(text: string): void {
     this.hint.set(text)
     if (this.hintTimer) clearTimeout(this.hintTimer)
-    this.hintTimer = setTimeout(() => this.hint.set('点左区进阅读器 · 其余切档'), 1800)
+    this.hintTimer = setTimeout(() => this.hint.set('点左侧阅读，点其他位置调强弱'), 1800)
   }
 
   protected override buildContent(): UI {

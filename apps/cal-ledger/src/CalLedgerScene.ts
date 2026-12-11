@@ -1,11 +1,11 @@
 /**
  * CalLedgerScene.ts — 热量账本主场景。
  *
- * 加减法：摄入（语音报餐 → 大模型/本地知识库估算）− 消耗（日预算 + 运动记录）= 热量缺口。
+ * 加减法：当日可用预算 = 示例日预算 + 已记录的运动消耗 − 已记录的摄入量。
  * 核心交互：确认弹框用「点头=记录 / 摇头=忽略」，点按亦可（左缘/右缘调整人数均分）。
  *
- * 主页分区：左 1/3 语音记餐 · 中 1/3 撤销 · 右 1/3 +运动150kcal
- * 无 API key 时大模型调用自动跳过，走本地知识库（开箱可玩的 demo 模式）。
+ * 主页分区：左 1/3 语音记餐 · 中 1/3 撤销 · 右 1/3 记运动 150 kcalkcal
+ * 无 API key 时大模型调用自动跳过，使用本地菜表估算。
  */
 import {
   Custom,
@@ -157,7 +157,7 @@ export class CalLedgerScene extends UIScene {
     const mode = this.s.get().mode
     if (mode === 'confirm') {
       if (g === 'nod') void this.saveOnce(() => this.commitConfirm())
-      else void this.discardConfirm('摇头忽略')
+      else void this.discardConfirm('这餐未记录')
     } else if (mode === 'home') {
       if (g === 'nod') void this.startListening()
       else void this.saveOnce(() => this.doUndo())
@@ -205,7 +205,7 @@ export class CalLedgerScene extends UIScene {
       this.listening = false
     }
     if (!this.alive) return
-    if (!text.trim()) return this.toFlash('未听清报餐，请重试', false)
+    if (!text.trim()) return this.toFlash('没听清菜名，请再说一次', false)
     await this.proceedEstimate(text.trim())
   }
 
@@ -277,7 +277,7 @@ export class CalLedgerScene extends UIScene {
   private async doUndo(): Promise<void> {
     const what = await undoLast(todayKey())
     await this.reload()
-    this.toFlash(what === 'meal' ? '已撤销上一餐' : what === 'exercise' ? '已撤销运动' : '没有可撤销的', what !== null)
+    this.toFlash(what === 'meal' ? '已撤销上一餐' : what === 'exercise' ? '已撤销运动' : '还没有可撤销的记录', what !== null)
   }
 
   private toFlash(msg: string, ok: boolean): void {
@@ -344,20 +344,20 @@ export class CalLedgerScene extends UIScene {
     const bw = canvas.measureText(`预算 ${st.burn}`, { fontSize: 20 }).width
     canvas.drawText({ color: C_BURN }, `预算 ${st.burn}`, w - bw - 24, 42, 62)
     // 缺口
-    const gapText = st.gap >= 0 ? `预算余量 ${st.gap} kcal` : `超过预算 ${-st.gap} kcal`
+    const gapText = st.gap >= 0 ? `预算剩余 ${st.gap} kcal` : `超过预算 ${-st.gap} kcal`
     this.center(canvas, gapText, 84, 30, st.gap >= 0 ? C_OK : C_GAP)
-    this.center(canvas, '按示例预算 2000 kcal 和手动运动计算', 122, 14, C_MUTE, 0.8)
+    this.center(canvas, '示例预算为 2000 kcal，另加已记运动消耗', 122, 14, C_MUTE, 0.8)
     // 分区提示
     canvas.drawText({ color: C_MUTE, alpha: 0.7 }, '语音记餐', 12, h - 22, h - 10)
     const uw = canvas.measureText('撤销', { fontSize: 12 }).width
     canvas.drawText({ color: C_MUTE, alpha: 0.7 }, '撤销', (w - uw) / 2, h - 22, h - 10)
-    const ew = canvas.measureText('+运动150', { fontSize: 12 }).width
-    canvas.drawText({ color: C_MUTE, alpha: 0.7 }, '+运动150', w - ew - 12, h - 22, h - 10)
+    const ew = canvas.measureText('记运动 150 kcal', { fontSize: 12 }).width
+    canvas.drawText({ color: C_MUTE, alpha: 0.7 }, '记运动 150 kcal', w - ew - 12, h - 22, h - 10)
     if (st.gestureMsg) this.center(canvas, st.gestureMsg, 148, 12, C_MUTE, 0.75)
   }
 
   private drawListening(canvas: Canvas, w: number, h: number, st: LedgerView): void {
-    this.center(canvas, '聆听中…', 20, 18, C_TEXT)
+    this.center(canvas, '正在听菜名…', 20, 18, C_TEXT)
     // 四个跳动的"声波条"装装样子
     const t = st.anim
     for (let i = 0; i < 4; i++) {
@@ -369,7 +369,7 @@ export class CalLedgerScene extends UIScene {
   }
 
   private drawConfirm(canvas: Canvas, w: number, h: number, st: LedgerView): void {
-    this.center(canvas, '确认这餐？', 6, 14, C_TEXT)
+    this.center(canvas, '记下这一餐？', 6, 14, C_TEXT)
     // 菜品清单（最多 4 行，超出折叠）
     const lines = st.cNames.slice(0, 4).map((n, i) => `${n} ${st.cGrams[i] ?? 0}g ≈${st.cKcals[i] ?? 0}`)
     if (st.cNames.length > 4) lines.push(`等 ${st.cNames.length} 道`)
@@ -385,8 +385,8 @@ export class CalLedgerScene extends UIScene {
     const total = `共 ${st.cTotal} kcal`
     const tw = canvas.measureText(total, { fontSize: 12 }).width
     canvas.drawText({ color: C_MUTE, alpha: 0.8 }, total, (w - tw) / 2, h - 16, h - 6)
-    this.center(canvas, '点头=记 · 摇头=弃 · 点按=记', 66, 11, C_MUTE, 0.75)
-    if (st.cLow) this.center(canvas, '低置信度·可摇头重报', 80, 11, C_GAP, 0.9)
+    this.center(canvas, '点头或轻点中间记下，摇头跳过', 66, 11, C_MUTE, 0.75)
+    if (st.cLow) this.center(canvas, '估算可能有偏差，请核对菜品', 80, 11, C_GAP, 0.9)
   }
 
   private drawFlash(canvas: Canvas, w: number, h: number, st: LedgerView): void {
@@ -395,7 +395,7 @@ export class CalLedgerScene extends UIScene {
   }
 }
 
-/** storage 读取大模型配置（设置页 v0.2 提供；读不到用默认 = demo 模式） */
+/** 读取本地模型配置。没有配置时使用默认值。 */
 async function storageGetLLM(): Promise<LLMConfig | null> {
   try {
     const hit = await storage.get<Record<string, string>>('llm:config')
