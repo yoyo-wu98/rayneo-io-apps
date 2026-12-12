@@ -1,6 +1,6 @@
 {
   "package": "com.devzone.whereis",
-  "version": "0.2.0+3",
+  "version": "0.2.1+4",
   "name": "@string/app_name",
   "lang": "system",
   "icon": "res/app_icon.svg",

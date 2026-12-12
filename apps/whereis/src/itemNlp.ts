@@ -144,8 +144,11 @@ export function matchesKnown(item: string, knownItems: readonly string[]): boole
 /** 总入口：已知物品（白名单∪已注册）直接记；未知但句式像拥有/放置 → 提议确认 */
 export function classifyUtterance(text: string, knownItems: readonly string[]): Utterance | null {
   text = text.trim().replace(/[，。！？.!?]+$/, '')
+    .replace(/^(?:请帮我记住|记一下|记住)[，,\s]*/, '')
+    .replace(/^(?:我|我们)?(?:刚刚|刚才|刚|已经)?把/, '')
   const query = detectQuery(text, knownItems)
   if (query) return { type: 'query', item: query.item, placeHint: null, kind: 'carry', isNew: false }
+  if (/没(?:有)?放|别放|不要放|打算放|准备放|要放|放错|不在|放在.+(?:吗|么)$/.test(text)) return null
   const mention = extractMention(text, knownItems)
   if (mention) {
     return {

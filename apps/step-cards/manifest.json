@@ -1,6 +1,6 @@
 {
   "package": "com.devzone.stepcards",
-  "version": "0.2.1+6",
+  "version": "0.3.0+7",
   "name": "@string/app_name",
   "lang": "system",
   "icon": "res/app_icon.svg",

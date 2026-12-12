@@ -4,6 +4,7 @@
  * 语音识别只在前台运行。用户可以点按或摇头查看列表。
  */
 import {
+  appContext,
   Custom,
   IMUEvent,
   InputEvent,
@@ -76,58 +77,77 @@ export class WhereIsScene extends UIScene {
 
   private lease: IMULease | null = null
   private readonly gestures = new GestureDetector(defaultGestureConfig())
-  private guarding = false
+  private visible = false
+  private generation = 0
   private alive = true
   private speechId = ''
   private pending: Omit<ItemRecord, 'lat' | 'lon' | 'accuracyM'> | null = null
   private saving = false
   private pulseTimer: ReturnType<typeof setInterval> | null = null
   private window: WindowSeg[] = []
-  private readonly segMap = new Map<string, Seg>()
   private flashTimer: ReturnType<typeof setTimeout> | null = null
   /** 已注册物品（用户确认过的开放词表）+ 内置白名单 = 自动记录集合 */
   private known: string[] = [...KNOWN_WHITELIST]
 
   protected override onCreate(): void {
     super.onCreate()
+    const off = appContext.onSceneVisibilityChanged(change => {
+      if (change.target === 'glasses') this.setVisible(change.visible)
+    })
     this.container.registerSceneCleanup(() => {
+      off()
+      this.setVisible(false)
       this.alive = false
-      this.guarding = false
+    })
+    this.setVisible(appContext.isSceneVisible('glasses'))
+  }
+
+  private setVisible(visible: boolean): void {
+    if (this.visible === visible) return
+    this.visible = visible
+    const generation = ++this.generation
+    this.gestures.reset()
+    if (!visible) {
       if (this.speechId) void speechRecognition.cancel(this.speechId).catch(() => {})
+      this.speechId = ''
       this.stopImu()
       if (this.pulseTimer) clearInterval(this.pulseTimer)
       if (this.flashTimer) clearTimeout(this.flashTimer)
-    })
+      this.window = []
+      return
+    }
     this.s.update((d) => {
       d.status = '请说物品放在哪里'
+      d.heard = ''
     })
     this.pulseTimer = setInterval(() => {
       this.s.update((d) => {
         d.pulse += 1 / 30
       })
     }, 33)
-    void this.bootstrap()
+    void this.bootstrap(generation)
   }
 
-  private async bootstrap(): Promise<void> {
-    void this.startImu()
-    const custom = await listItems()
+  private async bootstrap(generation: number): Promise<void> {
+    void this.startImu(generation)
+    const custom = await listItems().catch(() => [])
+    if (generation !== this.generation) return
     this.known = [...KNOWN_WHITELIST, ...custom]
     if (!this.alive) return
     this.s.update((d) => {
       d.todayCount = custom.length
     })
-    this.guarding = true
-    void this.guardLoop()
+    void this.guardLoop(generation)
   }
 
   // ---------- 语音识别循环 ----------
 
-  private async guardLoop(): Promise<void> {
-    while (this.guarding) {
+  private async guardLoop(generation: number): Promise<void> {
+    while (generation === this.generation) {
       try {
-        await this.listenCycle()
+        await this.listenCycle(generation)
       } catch (err) {
+        if (generation !== this.generation) return
         console.error('[whereis] listen cycle failed', err)
         if (!this.alive) return
         this.flash('语音识别失败，正在重试…', false)
@@ -136,45 +156,47 @@ export class WhereIsScene extends UIScene {
     }
   }
 
-  private async listenCycle(): Promise<void> {
+  private async listenCycle(generation: number): Promise<void> {
     // 提议确认是模态：等用户点头/摇头，先不听
     if (this.s.get().mode === 'propose') {
       await sleep(1500)
       return
     }
     const caps = await speechRecognition.capabilities()
+    if (generation !== this.generation) return
     if (!caps.available) {
       this.flash('语音识别不可用（检查麦克风权限）', false)
       await sleep(3000)
       return
     }
-    this.segMap.clear()
-    if (!this.alive) return
+    const segMap = new Map<string, Seg>()
+    let sessionId = ''
     const offResult = speechRecognition.onResult((r) => {
-      if (!this.alive || (this.speechId && r.sessionId !== this.speechId)) return
-      this.segMap.set(r.segmentId, { ts: Date.now(), text: r.text })
+      if (generation !== this.generation || r.sessionId !== sessionId) return
+      segMap.set(r.segmentId, { ts: Date.now(), text: r.text })
       this.s.update((d) => {
         d.heard = r.text
       })
     })
-    let sessionId = ''
     try {
       const session = await speechRecognition.start({ source: 'default', language: 'zh-CN' })
       sessionId = session.sessionId
-      if (!this.alive) { await speechRecognition.cancel(sessionId); return }
+      if (generation !== this.generation) { await speechRecognition.cancel(sessionId); return }
       this.speechId = sessionId
       await sleep(LISTEN_WINDOW_MS)
-      if (!this.alive) return
+      if (generation !== this.generation) return
       const final = await speechRecognition.finish(sessionId)
-      if (!this.segMap.size && final.text) this.segMap.set('final', { ts: Date.now(), text: final.text })
+      if (generation !== this.generation) return
+      if (!segMap.size && final.text) segMap.set('final', { ts: Date.now(), text: final.text })
     } finally {
-      this.speechId = ''
+      if (generation === this.generation) this.speechId = ''
       offResult()
     }
     // 处理这一轮的所有识别段
-    const segs = [...this.segMap.values()].sort((a, b) => a.ts - b.ts)
+    const segs = [...segMap.values()].sort((a, b) => a.ts - b.ts)
     const nowSec = Date.now() / 1000
     for (const seg of segs) {
+      if (generation !== this.generation) return
       const text = seg.text.trim()
       if (!text) continue
       this.window.push({ ts: seg.ts / 1000, text })
@@ -201,9 +223,10 @@ export class WhereIsScene extends UIScene {
     this.window = this.window.filter((w) => nowSec - w.ts <= 20)
   }
 
-  private async recordMention(mention: Omit<ItemRecord, 'lat' | 'lon' | 'accuracyM'>): Promise<void> {
+  private async recordMention(mention: Omit<ItemRecord, 'lat' | 'lon' | 'accuracyM'>): Promise<boolean> {
+    const generation = this.generation
     const fix = await this.getGeo()
-    if (!this.alive) return
+    if (generation !== this.generation) return false
     await saveItem({
       ...mention,
       lat: fix?.latitude ?? null,
@@ -211,10 +234,12 @@ export class WhereIsScene extends UIScene {
       accuracyM: fix?.accuracyMeters ?? null,
     })
     const count = (await listItems()).length
+    if (generation !== this.generation) return true
     this.s.update((d) => {
       d.todayCount = count
     })
     this.flash(`✓ 已记 ${mention.name}${mention.placeHint ? ` → ${mention.placeHint}` : ''}`, true)
+    return true
   }
 
   private async getGeo(): Promise<PositionFix | null> {
@@ -243,8 +268,8 @@ export class WhereIsScene extends UIScene {
     this.saving = true
     try {
       const item = this.pending.name
-      await this.recordMention(this.pending)
-      if (!this.alive) return
+      const saved = await this.recordMention(this.pending)
+      if (!saved || !this.alive) return
       if (!this.known.includes(item)) this.known.push(item)
       this.pending = null
       this.s.update((d) => { d.pendingItem = ''; d.mode = 'guard' })
@@ -283,7 +308,7 @@ export class WhereIsScene extends UIScene {
         rec.placeHint ? `在${rec.placeHint}` : null,
         rec.lat != null && rec.lon != null
           ? `${rec.lat.toFixed(4)},${rec.lon.toFixed(4)}${rec.accuracyM ? ` ±${Math.round(rec.accuracyM)}m` : ''}`
-          : '位置未知',
+          : rec.placeHint ? null : '位置未知',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -305,7 +330,9 @@ export class WhereIsScene extends UIScene {
 
   protected override onInputEvent(event: InputEvent): void {
     super.onInputEvent(event)
+    if (!this.visible) return
     if (event instanceof IMUEvent) {
+      if (event.streamId !== this.lease?.streamId) return
       const a = event.accelerometer
       if (!a) return
       const g = this.gestures.push(a.x, a.y, a.z, a.timestampUs / 1e6)
@@ -348,14 +375,14 @@ export class WhereIsScene extends UIScene {
     void ok
   }
 
-  private async startImu(): Promise<void> {
+  private async startImu(generation: number): Promise<void> {
     try {
       const lease = await sensors.imu.start({
         target: 'glasses',
         components: ['accelerometer'],
         frequencyHz: 50,
       })
-      if (!this.alive) { await lease.stop(); return }
+      if (generation !== this.generation) { await lease.stop(); return }
       this.lease = lease
     } catch (err) {
       console.error('[whereis] imu start failed', err)

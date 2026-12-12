@@ -1,5 +1,5 @@
 import {
-  Button, Column, Row, Text, IMUEvent, InputEvent, UIScene, clipboard, sensors,
+  appContext, Button, Column, Row, Text, IMUEvent, InputEvent, UIScene, clipboard, sensors,
   speechRecognition, state, storage, type IMULease, type UI,
 } from 'rapp'
 import { GestureDetector, defaultGestureConfig } from './gestureDetect'
@@ -29,6 +29,9 @@ export class SpendScene extends UIScene {
   private alive = true
   private busy = false
   private ready = false
+  private visible = false
+  private generation = 0
+  private cancelWait?: () => void
   private separate = false
   private readonly periodLabel = state('日 / 月')
   private gate = 0
@@ -36,11 +39,19 @@ export class SpendScene extends UIScene {
 
   protected override onCreate(): void {
     super.onCreate()
+    this.visible = appContext.isSceneVisible('glasses')
+    const off = appContext.onSceneVisibilityChanged(change => {
+      if (change.target !== 'glasses' || this.visible === change.visible) return
+      this.visible = change.visible
+      if (this.visible && this.ready) {
+        this.next('可口述一笔交易，也可粘贴短信或通知')
+        void this.startSensor()
+      } else this.suspend()
+    })
     this.container.registerSceneCleanup(() => {
       this.alive = false
-      clearTimeout(this.timeout)
-      if (this.speechId) void speechRecognition.cancel(this.speechId).catch(() => {})
-      if (this.lease) void this.lease.stop().catch(() => {})
+      off()
+      this.suspend()
     })
     void this.open()
   }
@@ -56,11 +67,29 @@ export class SpendScene extends UIScene {
       if (!this.alive) return
       this.ready = true
       this.renderCurrent('可口述一笔交易，也可粘贴短信或通知')
+      if (this.visible) void this.startSensor()
+    } catch {
+      if (this.alive) this.hint.set('账本读取失败，请重新打开')
+    }
+  }
+  private suspend(): void {
+    ++this.generation
+    clearTimeout(this.timeout)
+    this.cancelWait?.()
+    if (this.speechId) void speechRecognition.cancel(this.speechId).catch(() => {})
+    this.speechId = ''
+    if (this.lease) void this.lease.stop().catch(() => {})
+    this.lease = null
+    this.detector.reset()
+  }
+  private async startSensor(): Promise<void> {
+    const generation = this.generation
+    try {
       const lease = await sensors.imu.start({target: 'glasses', components: ['accelerometer'], frequencyHz: 50})
-      if (this.alive) this.lease = lease
+      if (generation === this.generation) this.lease = lease
       else await lease.stop()
     } catch {
-      if (this.alive) this.hint.set(this.ready ? '手势不可用，请检查传感器权限后重开' : '账本读取失败，请重新打开')
+      if (generation === this.generation) this.hint.set('手势不可用，请检查传感器权限后重开')
     }
   }
   private renderCurrent(message: string): void {
@@ -81,6 +110,7 @@ export class SpendScene extends UIScene {
   }
   private next(message: string): void {
     clearTimeout(this.timeout)
+    if (!this.visible || !this.alive) return
     this.separate = false
     while (this.queue.length && (relation(this.queue[0], this.book.entries) === 'same' ||
       identity(this.queue[0]).some(k => this.book.ignored.includes(k)))) {
@@ -97,35 +127,40 @@ export class SpendScene extends UIScene {
     }, 30000)
   }
   private async input(source: Source): Promise<void> {
-    if (!this.ready || this.busy || this.queue.length) return
+    if (!this.visible || !this.ready || this.busy || this.queue.length) return
+    const generation = this.generation
     this.busy = true
     try {
       let receipts: Receipt[]
       if (source === '语音') {
         this.hint.set('请说「我在食堂花了十八元」')
         const s = await speechRecognition.start({source: 'default', language: 'zh-CN'})
-        if (!this.alive) { await speechRecognition.cancel(s.sessionId); return }
+        if (generation !== this.generation) { await speechRecognition.cancel(s.sessionId); return }
         this.speechId = s.sessionId
-        await new Promise<void>(resolve => setTimeout(resolve, 5500))
-        if (!this.alive) return
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, 5500)
+          this.cancelWait = () => { clearTimeout(timer); resolve() }
+        })
+        if (generation !== this.generation) return
         const result = await speechRecognition.finish(s.sessionId)
         const parsed = parseReceipt(result.text || '', source, Date.now())
         receipts = parsed ? [parsed] : []
       } else {
         receipts = fromClipboard(await clipboard.read() || '', source, Date.now())
       }
-      if (this.alive) {
+      if (generation === this.generation) {
         this.queue = receipts
         this.next('没找到交易金额，请提供一笔人民币交易')
       }
     } catch {
       if (this.speechId) await speechRecognition.cancel(this.speechId).catch(() => {})
-      if (this.alive) this.hint.set(source === '语音' ? '语音不可用或未听清，请重试' : '请复制交易文本并允许读取剪贴板')
-    } finally { this.speechId = ''; this.busy = false }
+      if (generation === this.generation) this.hint.set(source === '语音' ? '语音不可用或未听清，请重试' : '请复制交易文本并允许读取剪贴板')
+    } finally { this.cancelWait = undefined; this.speechId = ''; this.busy = false }
   }
   protected override onInputEvent(event: InputEvent): void {
     super.onInputEvent(event)
-    if (!(event instanceof IMUEvent) || this.busy || !this.queue.length || Date.now() < this.gate) return
+    if (!this.visible || !(event instanceof IMUEvent) || !this.lease || event.streamId !== this.lease.streamId ||
+        this.busy || !this.queue.length || Date.now() < this.gate) return
     const a = event.accelerometer
     if (!a) return
     const gesture = this.detector.push(a.x, a.y, a.z, a.timestampUs / 1e6)

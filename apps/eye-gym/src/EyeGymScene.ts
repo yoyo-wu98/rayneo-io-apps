@@ -40,6 +40,9 @@ export class EyeGymScene extends UIScene {
   private readonly declinedTracks = new Set<string>()
   private readonly variants = PATTERNS.map(() => Math.floor(Math.random() * 3))
   private loadDeadline: ReturnType<typeof setTimeout> | null = null
+  private poseDeadline?: ReturnType<typeof setTimeout>
+  private poseRequest = 0
+  private waitingForPoses = false
   private motion = new Locomotion()
   private readonly art = new PoseLibrary()
   private readonly sprite = state(new Silhouette())
@@ -88,6 +91,7 @@ export class EyeGymScene extends UIScene {
     this.container.registerSceneCleanup(() => {
       this.closed = true
       this.clearDeadline()
+      clearTimeout(this.poseDeadline)
       offVisible()
       offStopped()
       this.stopClock()
@@ -114,9 +118,22 @@ export class EyeGymScene extends UIScene {
 
   private loadArt(): void {
     const role = this.role
-    void this.art.load(role).then(() => {
-      if (!this.closed && this.role === role) { this.position(); this.syncClock() }
-    }).catch(() => { /* The embedded character stays visible. Selecting it again retries the load. */ })
+    const request = ++this.poseRequest
+    clearTimeout(this.poseDeadline)
+    this.waitingForPoses = !this.art.ready(role)
+    this.syncClock()
+    if (!this.waitingForPoses) return
+    const resume = (reason?: string) => {
+      if (this.closed || request !== this.poseRequest) return
+      clearTimeout(this.poseDeadline)
+      if (reason && this.waitingForPoses) console.warn('[eye-gym] pose fallback', role, reason)
+      this.waitingForPoses = false
+      this.position()
+      this.syncClock()
+    }
+    // Keep the embedded silhouette moving even if the host never resolves the file read.
+    this.poseDeadline = setTimeout(() => resume('timeout'), 6000)
+    void this.art.load(role).then(() => resume(), () => resume('read failed'))
   }
 
   private save(): void {
@@ -208,7 +225,7 @@ export class EyeGymScene extends UIScene {
 
   private syncClock(): void {
     this.syncFlight()
-    if (!this.visible || this.paused || this.done || this.settings || this.closed || !this.art.ready(this.role)) {
+    if (!this.visible || this.paused || this.done || this.settings || this.closed || (this.waitingForPoses && !this.flightReady.get())) {
       this.stopClock()
     } else if (this.timer === null) {
       this.lastTick = Date.now()
@@ -347,7 +364,7 @@ export class EyeGymScene extends UIScene {
           this.clearDeadline()
           track.player.seek(this.seconds / PATTERNS[this.segment].duration)
           this.flightReady.set(true)
-          this.syncFlight()
+          this.syncClock()
         }).onEvent('lottieError', () => this.unavailable(track)) : Stack({}, []),
       this.flightReady.get() ? Stack({}, []) : Stack({gravity: 'center'}, [
         Custom({bind: this.sprite, draw: ({canvas, rect, context}) => {

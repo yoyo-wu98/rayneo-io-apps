@@ -19,7 +19,7 @@ function amountInFen(raw: string): number {
 
 function spokenAmount(text: string): string {
   const digits = '零一二三四五六七八九'
-  return text.replace(/([零一二两三四五六七八九十百千]+)(?:点([零一二三四五六七八九]{1,2}))?(?=元|块)/g,
+  const normalized = text.replace(/([零一二两三四五六七八九十百千]+)(?:点([零一二三四五六七八九]{1,2}))?(?=元|块)/g,
     (_, whole: string, decimals?: string) => {
       let sum = 0, n = 0
       for (const ch of whole.replace(/两/g, '二')) {
@@ -29,20 +29,29 @@ function spokenAmount(text: string): string {
       }
       return String(sum + n) + (decimals ? '.' + [...decimals].map(ch => digits.indexOf(ch)).join('') : '')
     })
+  // Resolve spoken tenths and hundredths before accepting a whole-yuan match.
+  const fraction = (c: string) => /[0-9]/.test(c) ? c : String(digits.indexOf(c.replace('两', '二')))
+  return normalized.replace(/(?<![\d.])(\d+)(?:块|元)([零一二两三四五六七八九\d])([角毛分]?)(?:([零一二两三四五六七八九\d])分?)?(?=钱|了|[，。,.!！?？\s]|$)/g,
+    (_, whole: string, digit: string, unit: string, fen?: string) => {
+      const decimal = unit === '分' ? '0' + fraction(digit) : fraction(digit) + (fen ? fraction(fen) : '0')
+      return whole + '.' + decimal + '元'
+    })
 }
 
 export function parseReceipt(raw: string, source: Source, time: number, event = ''): Receipt | null {
   const text = spokenAmount(raw.slice(0, 1500).normalize('NFKC'))
-  if (/未付款|收款码|待收款|请支付|支付密码|未扣款|验证码|动态码|校验码|失败|未支付|待支付|待付款|优惠券|待入账|退款中|申请退款|将退款|未到账|USD|HKD|美元|港币|港元|欧元|日元|美金/i.test(text)) return null
+  if (/未付款|收款码|待收款|请支付|支付密码|未扣款|验证码|动态码|校验码|失败|未支付|待支付|待付款|优惠券|待入账|待到账|退款中|申请退款|将退款|未到账|USD|HKD|美元|港币|港元|欧元|日元|美金/i.test(text)) return null
   const flow: Flow | null = /退款|退回/.test(text) ? '退款'
     : /收入|收款(?!方|人|商户|账户|银行|卡)|收到了?|入账|工资到账|转入/.test(text) ? '收入'
     : /消费|支出|扣款|付款|支付|花了|付了|花费|转出|买了/.test(text) ? '支出' : null
   if (!flow) return null
   // Only parse a single transaction amount. A balance or a credit limit is not a transaction.
   const portion = text.split(/(?:账户|可用|当前)?余额|可用额度/)[0]
-  const values = [...portion.matchAll(/(?:[¥￥]\s*(\d[\d,]*(?:\.\d{1,2})?)|(?<![\d.,])(\d[\d,]*(?:\.\d{1,2})?)\s*(?:元|块钱|块))/g)]
+  const values = [...portion.matchAll(/(?:[¥￥]\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?!\d|[.,]\d)|(?<![\d.])(?<!\d,)(\d[\d,]*(?:\.\d{1,2})?)\s*(?:元|块钱|块))/g)]
   if (values.length !== 1) return null
-  const cents = amountInFen(values[0][1] || values[0][2])
+  const amount = values[0][1] || values[0][2]
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(amount)) return null
+  const cents = amountInFen(amount)
   if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 1e10) return null
   const merchant = (text.match(/(?:商户|商家|对方)\s*[:：]\s*([^\s，。；,;]{1,24})/)?.[1]
     ?? text.match(/(?:我在|在|向)([^，。；\s]{1,20}?)(?:消费|付款|支付|花了|付了)/)?.[1] ?? '')

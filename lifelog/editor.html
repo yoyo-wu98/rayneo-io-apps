@@ -23,26 +23,46 @@ label{display:block;font-weight:600;margin-bottom:8px}textarea{display:block;res
 <script>
 const get = id => document.getElementById(id)
 const source = get('source'), draft = get('draft'), status = get('status')
-let filename = '全天智记', extension = 'txt', dirty = false
-function changed() { dirty = true; get('save').disabled = !draft.value; status.textContent = '修改尚未下载' }
+let filename = '全天智记', extension = 'txt', dirty = false, revision = 0, request = 0
+let newline = '\n', bom = false
+function changed() { revision++; dirty = true; get('save').disabled = !draft.value; status.textContent = '修改尚未下载' }
 function mayReplace() { return !dirty || confirm('当前修改尚未下载。要替换这份修订稿吗？') }
 function begin() { draft.value = source.value; changed(); draft.focus() }
-source.oninput = () => { filename = '全天智记'; extension = 'txt' }
+source.oninput = () => { revision++ }
 draft.oninput = changed
-get('start').onclick = () => { if (source.value && mayReplace()) begin() }
+get('start').onclick = () => {
+  if (!source.value || !mayReplace()) return
+  filename = '全天智记'; extension = 'txt'; newline = '\n'; bom = false
+  begin()
+}
 get('open').onclick = () => get('file').click()
 get('file').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''
-  if (!file || !mayReplace()) return
+  if (!file) return
+  const id = ++request, before = revision
   if (!/\.(md|txt)$/i.test(file.name) || file.size > 5 * 1024 * 1024) { status.textContent = '请选择 5 MB 以内的 TXT 或 MD 文件'; return }
   try {
-    const value = new TextDecoder('utf-8', { fatal:true }).decode(await file.arrayBuffer())
-    source.value = value; filename = file.name.replace(/\.[^.]+$/, ''); extension = /\.md$/i.test(file.name) ? 'md' : 'txt'; begin()
-  } catch { status.textContent = '打开失败，请使用 UTF-8 文本或粘贴原文' }
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (id !== request) return
+    if (before !== revision) { status.textContent = '已保留刚才的编辑。如需换文件，请重新打开。'; return }
+    const value = new TextDecoder('utf-8', { fatal:true }).decode(bytes)
+    if (!value.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value)) {
+      status.textContent = '未读到可编辑的文字，请选择已解码的明文文件'
+      return
+    }
+    if (!mayReplace()) return
+    bom = bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191
+    newline = value.match(/\r\n|\n|\r/)?.[0] || '\n'
+    source.value = value
+    filename = file.name.replace(/\.[^.]+$/, '')
+    extension = /\.md$/i.test(file.name) ? 'md' : 'txt'
+    begin()
+  } catch { if (id === request) status.textContent = '打开失败，请使用 UTF-8 文本或粘贴原文' }
 }
 get('save').onclick = () => {
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([draft.value], {type:'text/plain;charset=utf-8'}))
+  const value = draft.value.replace(/\r\n|\r|\n/g, newline)
+  link.href = URL.createObjectURL(new Blob([bom ? '\ufeff' : '', value], {type:'text/plain;charset=utf-8'}))
   link.download = filename + '-修订.' + extension; link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1500)
   dirty = false; status.textContent = '已生成修订文件'

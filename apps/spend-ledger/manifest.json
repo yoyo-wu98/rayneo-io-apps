@@ -1,6 +1,6 @@
 {
   "package": "com.devzone.spendledger",
-  "version": "0.1.0+2",
+  "version": "0.1.1+3",
   "name": "@string/app_name",
   "lang": "system",
   "icon": "res/app_icon.svg",

@@ -18,6 +18,7 @@ test('眼镜候选卡的点头、超时、合并、另算和持久化重开', as
   function node() { return {style() { return this }, onClick(click) { this.click = click; return this }} }
   class IMUEvent { constructor(accelerometer) { this.accelerometer = accelerometer } }
   const rapp = {
+    appContext: {isSceneVisible:()=>true, onSceneVisibilityChanged:()=>()=>{}},
     state, IMUEvent, UIScene: class { container = {registerSceneCleanup: fn => { this.close = fn }}; onCreate() {}; onInputEvent() {} },
     Button(props) { const n = node(); buttons.push({props, n}); return n },
     Text(props) { labels.push(props.str); return node() }, Row: node, Column: node,

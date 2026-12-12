@@ -212,6 +212,25 @@ test('首帧不依赖异步素材，延迟五秒时猫仍可见，素材到达�
   t.mock.timers.tick(1000);assert.match(h.text(),/29s/);h.close()
 })
 
+test('姿势文件超时后剪影继续移动，素材迟到时保留已完成的进度', async t => {
+  t.mock.timers.enable({apis:['Date','setInterval','setTimeout'],now:100000})
+  let release
+  const h = await host('eye-gym',{artDelay:new Promise(resolve=>{release=resolve})})
+  t.after(h.close)
+  const start = h.sprite()
+  t.mock.timers.tick(6000)
+  t.mock.timers.tick(3000)
+  const fallback = h.sprite()
+  assert.equal(fallback.loaded, false)
+  assert.ok(fallback.rectangles > 0)
+  assert.notDeepEqual([fallback.x,fallback.y], [start.x,start.y])
+  assert.match(h.text(), /27s/)
+  release()
+  await flush()
+  assert.equal(h.sprite().loaded, true)
+  assert.match(h.text(), /27s/)
+})
+
 test('六套轮廓包含所有触发姿势，每种宠物姿势均有 32 个有效朝向', () => {
   for (const role of COMPANIONS) {
     const actor=new CompanionAnimator(()=>.35)

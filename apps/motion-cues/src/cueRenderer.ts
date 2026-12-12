@@ -23,7 +23,7 @@ export interface CueFrame {
 }
 
 const DOTS_PER_SIDE = 4
-const EDGE_MARGIN = 10
+export const SIDE_BAND = 56
 const DOT_RADIUS = 6
 const DOT_SPACING = 30
 const BASE_ALPHA = 0.38
@@ -38,17 +38,24 @@ export function drawDotField(canvas: Canvas, frame: CueFrame): void {
   if (levelFactor <= 0) return
 
   const alpha = Math.min(1, (BASE_ALPHA + GAIN_ALPHA * intensity) * levelFactor)
-  const r = DOT_RADIUS * (1 + 0.25 * intensity)
-
-  const colY = (i: number) => height / 2 + (i - (DOTS_PER_SIDE - 1) / 2) * DOT_SPACING
-  const leftX = EDGE_MARGIN + r
-  const rightX = width - EDGE_MARGIN - r
+  const band = Math.min(SIDE_BAND, width / 2)
+  const r = Math.min(DOT_RADIUS * (1 + 0.25 * intensity), height / 12, band / 4)
+  const spacing = Math.min(DOT_SPACING, height / 5)
+  const colY = (i: number) => height / 2 + (i - (DOTS_PER_SIDE - 1) / 2) * spacing
+  const leftX = band / 2
+  const rightX = width - leftX
+  // Compress large impulses smoothly before the outermost dot reaches an edge.
+  const maxX = Math.max(0, leftX - r - 2)
+  const maxY = Math.max(0, colY(0) - r - 2)
+  const limited = (x: number, span: number) => span * Math.tanh(x * levelFactor / Math.max(1, span))
+  const dx = limited(offset.x, maxX)
+  const dy = limited(offset.y, maxY)
 
   for (let i = 0; i < DOTS_PER_SIDE; i++) {
     // 相位滞后：离中心越远的点滞后越多，形成柔和的拖尾
     const lag = 1 - Math.abs(i - (DOTS_PER_SIDE - 1) / 2) * TRAIL_LAG * 2
-    const ox = offset.x * lag * levelFactor
-    const oy = offset.y * lag * levelFactor
+    const ox = dx * lag
+    const oy = dy * lag
     const p = i % 2 === 0 ? paint : dimPaint
     canvas.drawCircle({ ...p, alpha }, leftX + ox, colY(i) + oy, r)
     canvas.drawCircle({ ...p, alpha }, rightX + ox, colY(i) + oy, r)

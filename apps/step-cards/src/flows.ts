@@ -1,6 +1,21 @@
 export type FlowId = 'lab' | 'kitchen' | `manual-${number}`
 export interface Flow { title: string; steps: string[]; requirements?: string[]; stepRequirements?: Record<number, string[]> }
-export interface Notebook { version: 2; active: FlowId; positions: Record<string, number>; manuals: Flow[] }
+export interface Notebook {
+  version: 2
+  active: FlowId
+  positions: Record<string, number>
+  manuals: Flow[]
+  overrides?: Partial<Record<'lab' | 'kitchen', Flow>>
+  undo?: {
+    id: FlowId
+    before: Flow
+    position: number
+    afterPosition: number
+    origins: number[]
+    action: string
+    text: string
+  }
+}
 
 const builtins: Record<'lab' | 'kitchen', Flow> = {
   lab: {
@@ -29,7 +44,7 @@ export const freshBook = (): Notebook => ({
 })
 
 export function shelf(book: Notebook): {id:FlowId, flow:Flow}[] {
-  return [{id:'lab',flow:builtins.lab},{id:'kitchen',flow:builtins.kitchen},
+  return [{id:'lab',flow:book.overrides?.lab ?? builtins.lab},{id:'kitchen',flow:book.overrides?.kitchen ?? builtins.kitchen},
     ...book.manuals.map((flow,i)=>({id:`manual-${i}` as const,flow}))]
 }
 
@@ -68,7 +83,7 @@ export function parseFlow(text: string): Flow {
 
 export function parseManuals(text: string): Flow[] {
   if (text.length>120000) throw Error('请将这批手册分两次导入')
-  return text.trim().split(/\r?\n(?=\s*#\s*[^#\s])/) .map(parseFlow)
+  return text.trim().split(/\r?\n(?=[ \t]*#[ \t]*[^#\s])/).map(parseFlow)
 }
 
 const normal = (s:string) => s.toLowerCase().replace(/[\s\p{P}]/gu,'')
@@ -124,9 +139,26 @@ export function restoreBook(raw: unknown): Notebook {
     if (old.custom) book.positions['manual-0']=old.positions.custom
   }
   if (!Array.isArray(book.manuals) || !book.manuals.every(validFlow)) throw Error('invalid manuals')
+  if (book.overrides) {
+    for (const id of ['lab','kitchen'] as const) {
+      const flow = book.overrides[id]
+      if (flow !== undefined && (!validFlow(flow) || flow.title !== builtins[id].title)) throw Error('invalid built-in manual')
+    }
+  }
   const entries=shelf(book)
   if (!entries.some(e=>e.id===book.active) || entries.some(({id,flow})=>{
     const i=book.positions[id];return !Number.isInteger(i) || i<0 || i>flow.steps.length
   })) throw Error('invalid progress')
+  // An unreadable undo record must never prevent access to the saved manuals.
+  const undo = book.undo
+  if (undo) {
+    const target = entries.find(e => e.id === undo.id)?.flow
+    if (!target || !validFlow(undo.before) || target.title !== undo.before.title ||
+        !Number.isInteger(undo.position) || undo.position < 0 || undo.position > undo.before.steps.length ||
+        !Number.isInteger(undo.afterPosition) || undo.afterPosition < 0 || undo.afterPosition > target.steps.length ||
+        !Array.isArray(undo.origins) || undo.origins.length !== target.steps.length ||
+        undo.origins.some(i => !Number.isInteger(i) || i < -1 || i >= undo.before.steps.length) ||
+        !shortText(undo.action, 32) || !shortText(undo.text, 48)) delete book.undo
+  }
   return book
 }

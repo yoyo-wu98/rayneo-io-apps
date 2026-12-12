@@ -4,10 +4,11 @@
  * 加减法：当日可用预算 = 示例日预算 + 已记录的运动消耗 − 已记录的摄入量。
  * 核心交互：确认弹框用「点头=记录 / 摇头=忽略」，点按亦可（左缘/右缘调整人数均分）。
  *
- * 主页分区：左 1/3 语音记餐 · 中 1/3 撤销 · 右 1/3 记运动 150 kcalkcal
+ * 主页分区：左 1/3 语音记餐 · 中 1/3 撤销 · 右 1/3 记运动 150 kcal
  * 无 API key 时大模型调用自动跳过，使用本地菜表估算。
  */
 import {
+  appContext,
   Custom,
   IMUEvent,
   InputEvent,
@@ -94,17 +95,37 @@ export class CalLedgerScene extends UIScene {
   private saving = false
   private animTimer: ReturnType<typeof setInterval> | null = null
   private listening = false
+  private visible = false
+  private generation = 0
+  private cancelWait?: () => void
 
   protected override onCreate(): void {
     super.onCreate()
+    const off = appContext.onSceneVisibilityChanged(change => {
+      if (change.target === 'glasses') this.setVisible(change.visible)
+    })
     this.container.registerSceneCleanup(() => {
-      this.stopImu()
-      if (this.flashTimer) clearTimeout(this.flashTimer)
+      off()
       this.alive = false
+      this.setVisible(false)
+      if (this.flashTimer) clearTimeout(this.flashTimer)
+    })
+    this.setVisible(appContext.isSceneVisible('glasses'))
+  }
+
+  private setVisible(visible: boolean): void {
+    if (this.visible === visible) return
+    this.visible = visible
+    const generation = ++this.generation
+    this.gestures.reset()
+    if (!visible) {
+      this.stopImu()
+      this.cancelWait?.()
       if (this.sessionId) void speechRecognition.cancel(this.sessionId).catch(() => {})
       if (this.animTimer) clearInterval(this.animTimer)
-    })
-    // 聆听动画节拍（只在 listening 模式推进状态，开销可忽略）
+      return
+    }
+    if (this.s.get().mode === 'listening') this.s.update(d => { d.mode = 'home' })
     this.animTimer = setInterval(() => {
       if (this.s.get().mode === 'listening') {
         this.s.update((d) => {
@@ -112,14 +133,14 @@ export class CalLedgerScene extends UIScene {
         })
       }
     }, 33)
-    void this.bootstrap()
+    void this.bootstrap(generation)
   }
 
-  private async bootstrap(): Promise<void> {
+  private async bootstrap(generation: number): Promise<void> {
     await this.reload()
     const cfg = await storageGetLLM()
     if (cfg) this.llmCfg = cfg
-    if (this.alive) void this.startImu()
+    if (generation === this.generation) void this.startImu(generation)
   }
 
   private async reload(): Promise<void> {
@@ -140,7 +161,9 @@ export class CalLedgerScene extends UIScene {
 
   protected override onInputEvent(event: InputEvent): void {
     super.onInputEvent(event)
+    if (!this.visible) return
     if (event instanceof IMUEvent) {
+      if (event.streamId !== this.lease?.streamId) return
       const a = event.accelerometer
       if (!a) return
       const g = this.gestures.push(a.x, a.y, a.z, a.timestampUs / 1e6)
@@ -185,6 +208,7 @@ export class CalLedgerScene extends UIScene {
   private async startListening(): Promise<void> {
     if (this.listening) return
     this.listening = true
+    const generation = this.generation
     this.s.update((d) => {
       d.mode = 'listening'
       d.heard = ''
@@ -193,28 +217,33 @@ export class CalLedgerScene extends UIScene {
     let text = ''
     try {
       const session = await speechRecognition.start({ source: 'default', language: 'zh-CN' })
-      if (!this.alive) { await speechRecognition.cancel(session.sessionId); return }
+      if (generation !== this.generation) { await speechRecognition.cancel(session.sessionId); return }
       this.sessionId = session.sessionId
-      await new Promise<void>((resolve) => setTimeout(resolve, LISTEN_TIMEOUT_MS))
-      if (!this.alive) return
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, LISTEN_TIMEOUT_MS)
+        this.cancelWait = () => { clearTimeout(timer); resolve() }
+      })
+      if (generation !== this.generation) return
       text = (await speechRecognition.finish(session.sessionId)).text ?? ''
     } catch {
       if (this.sessionId) await speechRecognition.cancel(this.sessionId).catch(() => {})
     } finally {
       this.sessionId = ''
+      this.cancelWait = undefined
       this.listening = false
     }
-    if (!this.alive) return
+    if (generation !== this.generation) return
     if (!text.trim()) return this.toFlash('没听清菜名，请再说一次', false)
     await this.proceedEstimate(text.trim())
   }
 
   private async proceedEstimate(heard: string): Promise<void> {
+    const generation = this.generation
     this.s.update((d) => {
       d.heard = heard
     })
     const llm = await estimateWithLLM(heard, this.llmCfg)
-    if (!this.alive) return
+    if (generation !== this.generation) return
     const est = llm ?? estimateLocally(heard)
     this.s.update((d) => {
       d.mode = 'confirm'
@@ -294,14 +323,14 @@ export class CalLedgerScene extends UIScene {
     }, FLASH_MS)
   }
 
-  private async startImu(): Promise<void> {
+  private async startImu(generation: number): Promise<void> {
     try {
       const lease = await sensors.imu.start({
         target: 'glasses',
         components: ['accelerometer'],
         frequencyHz: IMU_HZ,
       })
-      if (!this.alive) { await lease.stop(); return }
+      if (generation !== this.generation) { await lease.stop(); return }
       this.lease = lease
     } catch (err) {
       console.error('[cal-ledger] imu start failed', err)

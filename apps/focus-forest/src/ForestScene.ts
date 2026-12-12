@@ -1,6 +1,6 @@
 import { appContext, Button, Column, Custom, Row, state, State, storage, Text, UIScene,
   type Size, type UI } from 'rapp'
-import { DURATIONS, newForest, remaining, restore, settle, type Forest } from './forest'
+import { DURATIONS, newForest, remaining, restore, settle, todayMinutes, type Forest } from './forest'
 import { landscape } from './landscape'
 
 const KEY = 'focus-forest.v1'
@@ -26,6 +26,7 @@ export class ForestScene extends UIScene {
   private error = ''
   private lastStage = -1
   private timer?: ReturnType<typeof setInterval>
+  private midnight?: ReturnType<typeof setTimeout>
 
   protected override onCreate(): void {
     super.onCreate()
@@ -70,14 +71,19 @@ export class ForestScene extends UIScene {
   private stopClock(): void {
     if (this.timer !== undefined) clearInterval(this.timer)
     this.timer = undefined
+    clearTimeout(this.midnight)
+    this.midnight = undefined
   }
 
   private refresh(repaint = false): void {
-    if (this.closed) return
+    if (this.closed || (!this.ready && !this.error)) return
     const f = this.forest, now = Date.now(), ms = remaining(f, now)
     const running = f.started !== null
     if (!this.visible || !running || this.error) this.stopClock()
-    else if (this.timer === undefined) this.timer = setInterval(() => this.refresh(), 1000)
+    else if (this.timer === undefined) {
+      clearTimeout(this.midnight)
+      this.timer = setInterval(() => this.refresh(), 1000)
+    }
     if (running && ms === 0 && !this.busy && !this.error) {
       void this.save(settle(f, now))
       return
@@ -90,9 +96,16 @@ export class ForestScene extends UIScene {
     }
     const seconds = Math.ceil(ms / 1000)
     const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-    let title = last === 'winter' ? '上次留下了一株冬芽' : last === 'green' ? '专注完成，小树已成林' : '种下第一棵树'
+    const minutes = todayMinutes(f, now)
+    if (!running && minutes && this.visible && !this.error) {
+      const tomorrow = new Date(now)
+      tomorrow.setHours(24, 0, 0, 0)
+      this.midnight = setTimeout(() => this.refresh(), tomorrow.getTime() - now)
+    }
+    let title = last === 'winter' ? '上次留下了一株冬芽' : last === 'green' ? '小树已长成' : '种下第一棵树'
     if (running) title = this.confirming ? '提前结束会留下一株冬芽' : '小树生长中　' + clock
-    this.caption.set(this.error || (title + '　·　已成树 ' + f.grown + ' 棵'))
+    const stats = '今日 ' + minutes + ' 分　·　已成树 ' + f.grown + ' 棵'
+    this.caption.set(this.error || (title + '　·　' + stats))
     this.primary.set(this.error ? '重试' : !running ? '种下小树' : this.confirming ? '继续专注' : '提前结束')
     this.secondaryVisible.set(!this.error && (!running || this.confirming))
     this.secondary.set(running ? '确认结束' : '时长 ' + f.minutes + ' 分')

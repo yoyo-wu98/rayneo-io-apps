@@ -65,10 +65,10 @@ const KB: KBEntry[] = [
 const FILLER =
   /我吃了|我喝了|我今天吃了|中午吃了|晚上吃了|早上吃了|早餐|午餐|晚餐|宵夜|吃了|喝了|点了|加了|加|一份|一碗|一盘|一杯|一个|和|还有|跟|大概|大约|差不多|左右|请|帮我|记一下|记录|小碗|大碗/g
 
-const PEOPLE_RE = /([一二两三四五六七八九]|\d{1,2})\s*(?:个?人)(?:一起)?(?:吃了?)?/
+const PEOPLE_RE = /([一二两三四五六七八九]|十一|十二|十|\d{1,2})\s*(?:个?人)(?:一起)?(?:吃了?)?/
 
 const CN_NUM: Record<string, number> = {
-  一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+  一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 十一: 11, 十二: 12,
 }
 
 export function parsePeople(text: string): number {
@@ -78,45 +78,51 @@ export function parsePeople(text: string): number {
   return Number.isFinite(v) && v >= 1 && v <= 12 ? v : 1
 }
 
-function servingScale(text: string): number {
-  if (/大份|大碗|加量|双倍/.test(text)) return 1.5
-  if (/小份|小碗|半碗|少量/.test(text)) return 0.7
+function servingScale(size: string): number {
+  if (size === '双倍') return 2
+  if (/大|加量/.test(size)) return 1.5
+  if (/小|少量/.test(size)) return 0.7
   return 1
 }
+
+const PORTION = /([一二两三四五六七八九十]|1[0-2]|[1-9]|半)?\s*(大|小|加量|双倍|少量)?\s*([份碗杯盘个只瓶盒块])?\s*$/
 
 export function estimateLocally(rawText: string): Estimate {
   const text = rawText.trim()
   const people = parsePeople(text)
-  const scale = servingScale(text)
   const dishes: Dish[] = []
-  let rest = text
-
-  // 先收集全部命中，按命中词长度降序消费，避免「鸡蛋」吃掉「煮鸡蛋」
-  const matches: { entry: KBEntry; hit: string }[] = []
-  for (const entry of KB) {
-    const keys = [entry.name, ...(entry.aliases ?? [])]
-    const hit = keys.find((k) => rest.includes(k))
-    if (hit) matches.push({ entry, hit })
-  }
-  matches.sort((a, b) => b.hit.length - a.hit.length)
-  for (const { entry, hit } of matches) {
-    if (!rest.includes(hit)) continue
-    const grams = Math.round(entry.servingG * scale)
+  const menu = text.replace(PEOPLE_RE, ' ')
+  const names = KB.flatMap(entry => [entry.name, ...(entry.aliases ?? [])].map(hit => ({entry, hit})))
+    .sort((a,b) => b.hit.length - a.hit.length)
+  // Read left to right. A serving size applies only to the dish immediately after it.
+  let rest = '', previousEnd = 0
+  for (let i = 0; i < menu.length;) {
+    const match = names.find(({hit}) => menu.startsWith(hit, i))
+    if (!match) { i++; continue }
+    const {entry, hit} = match
+    const prefix = menu.slice(previousEnd, i)
+    const portion = prefix.match(PORTION)!
+    const [, number, size, unit] = portion
+    const count = !number || !unit ? 1 : number === '半' ? .5 : CN_NUM[number] ?? Number(number)
+    const grams = Math.round(entry.servingG * count * servingScale(size ?? ''))
     dishes.push({
       name: entry.name,
       grams,
       kcal: Math.round((entry.kcalPer100g * grams) / 100),
       source: 'kb',
     })
-    rest = rest.split(hit).join(' ')
+    rest += prefix.slice(0, portion.index) + ' '
+    i += hit.length
+    previousEnd = i
   }
+  rest += menu.slice(previousEnd)
 
   const cleaned = rest.replace(FILLER, '').replace(PEOPLE_RE, '').trim()
   let confidence: 'high' | 'low' = 'high'
   if (dishes.length === 0) {
     dishes.push({ name: `其他（${cleaned.slice(0, 8) || '未识别'}）`, grams: 200, kcal: 300, source: 'guess' })
     confidence = 'low'
-  } else if (cleaned.replace(/[\s,，。.!！?？]/g, '').length >= 2) {
+  } else if (cleaned.replace(/[\s,，、。.!！?？]/g, '').length >= 2) {
     dishes.push({ name: `其他（${cleaned.slice(0, 8)}）`, grams: 150, kcal: 220, source: 'guess' })
     confidence = 'low'
   }

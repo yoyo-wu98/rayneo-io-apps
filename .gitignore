@@ -11,6 +11,8 @@ __pycache__/
 .codex/
 .cursor/
 .mcp.json
+**/.rapp/signing-*.json
+developer-public.spki.der
 .env
 .env.*
 dist/rayneo-io-devkit.zip

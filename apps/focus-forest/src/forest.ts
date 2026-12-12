@@ -6,6 +6,7 @@ export interface Forest {
   grown: number
   winter: number
   recent: Tree[]
+  daily?: { day: string; minutes: number }
 }
 
 export function newForest(): Forest {
@@ -21,7 +22,17 @@ export function restore(raw: unknown): Forest {
       f.recent.length > 9 || f.recent.some((t: unknown) => t !== 'green' && t !== 'winter')) {
     throw Error('无法读取森林记录')
   }
+  if (f.daily && (typeof f.daily.day !== 'string' || !count(f.daily.minutes))) delete f.daily
   return f
+}
+
+function localDay(time: number): string {
+  const d = new Date(time)
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-')
+}
+
+export function todayMinutes(f: Forest, time: number): number {
+  return f.daily?.day === localDay(time) ? f.daily.minutes : 0
 }
 
 export function remaining(f: Forest, now: number): number {
@@ -34,6 +45,10 @@ export function settle(f: Forest, now: number, giveUp = false): Forest {
   const complete = remaining(f, now) === 0
   if (!complete && !giveUp) return f
   const result: Tree = complete ? 'green' : 'winter'
-  return { ...f, started: null, grown: f.grown + Number(complete), winter: f.winter + Number(!complete),
+  // Attribute a restored session to its scheduled finish, even if reopened days later.
+  const end = f.started + f.minutes * 60000
+  const next: Forest = { ...f, started: null, grown: f.grown + Number(complete), winter: f.winter + Number(!complete),
     recent: [...f.recent, result].slice(-9) }
+  if (complete) next.daily = { day: localDay(end), minutes: todayMinutes(f, end) + f.minutes }
+  return next
 }

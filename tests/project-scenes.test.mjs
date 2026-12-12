@@ -22,9 +22,11 @@ async function openScene(id, t) {
   const {outputFiles} = await build({entryPoints:[entry+'/src/main.ts'], tsconfig:entry+'/tsconfig.json', bundle:true,
     write:false, platform:'node', format:'cjs', external:['rapp']})
   const strings = JSON.parse(readFileSync(entry+'/res/strings/zh-CN.json'))
-  let scene, cleanup
+  let scene, cleanup, visibilityChanged
+  let visible = true
   const stored = new Map()
-  const inputs = {utterance:'', clipboard:''}
+  const inputs = {utterance:'', clipboard:'', failWrite: false, activeSensors: 0, activeSpeech: new Set()}
+  let sessionNumber=0
   const sdk = {
     State: cls => cls, state(value) { return {get:()=>value, set(v){value=v}, update(fn){fn(value)}} },
     Column:component('column'), Row:component('row'), Text:component('text'), Button:component('button'), Custom:component('canvas'),
@@ -34,13 +36,21 @@ async function openScene(id, t) {
       cleanup?.()
       scene = new Class({registerSceneCleanup(fn){cleanup=fn}})
       scene.onCreate(); scene.onResize({width:540,height:220})
-    }, isSceneVisible:()=>true, onSceneVisibilityChanged:()=>()=>{}},
+    }, isSceneVisible:()=>visible, onSceneVisibilityChanged(fn){visibilityChanged=fn;return ()=>{visibilityChanged=undefined}}},
     resources:{getString:key=>strings[key.split('/').pop()]},
-    storage:{get:async k=>structuredClone(stored.get(k)), set:async(k,v)=>stored.set(k,structuredClone(v))},
-    sensors:{imu:{capabilities:async()=>({available:true,components:['accelerometer'],coordinateFrames:['device'],minFrequencyHz:4,maxFrequencyHz:50}),start:async()=>({streamId:1,stop:async()=>{}}),onStopped:()=>()=>{}}},
+    storage:{get:async k=>structuredClone(stored.get(k)), set:async(k,v)=>{
+      if(inputs.failWrite) throw Error('write failed')
+      stored.set(k,structuredClone(v))
+    }},
+    sensors:{imu:{capabilities:async()=>({available:true,components:['accelerometer'],coordinateFrames:['device'],minFrequencyHz:4,maxFrequencyHz:50}),
+      start:async()=>{inputs.activeSensors++;return {streamId:1,stop:async()=>{inputs.activeSensors--}}},onStopped:()=>()=>{}}},
     clipboard:{read:async()=>inputs.clipboard},
-    speechRecognition:{capabilities:async()=>({available:true}),start:async()=>({sessionId:'demo'}),
-      finish:async()=>({text:inputs.utterance}),onResult:()=>()=>{},cancel:async()=>{}},
+    speechRecognition:{capabilities:async()=>({available:true}),start:async()=>{
+      const sessionId=String(++sessionNumber)
+      inputs.activeSpeech.add(sessionId)
+      return {sessionId}
+    },finish:async id=>{inputs.activeSpeech.delete(id);return {text:inputs.utterance}},
+      onResult:()=>()=>{},cancel:async id=>{inputs.activeSpeech.delete(id)}},
     location:{phone:{getCurrentPosition:async()=>{throw Error('Location unavailable in this fixture')}}},
   }
   const mod = {exports:{}}
@@ -71,6 +81,7 @@ async function openScene(id, t) {
     if(process.env.RAYNEO_PREVIEW_DIR) writeFileSync(join(process.env.RAYNEO_PREVIEW_DIR,id+'.json'),JSON.stringify(frames))
   })
   return {inputs,stored,snapshot,frames,
+    async visible(value){visible=value;visibilityChanged?.({target:'glasses',visible});await flush()},
     step:async ms=>{t.mock.timers.tick(ms);await flush()},
     tap:async x=>{scene.onInputEvent(new TouchEvent(x));await flush()},
     async click(text) {
@@ -101,6 +112,28 @@ test('步骤卡演示：纸桥步骤停留、点头前进、摇头回看，随�
   await h.step(5001);assert.match(h.snapshot(),/整理桌面.*1 \/ 1/)
   h.inputs.utterance='打开测量桌面';await h.click('语音选册');await h.step(5001)
   assert.match(h.snapshot(),/测量桌面.*2 \/ 2/);assert.equal(JSON.parse(h.stored.get('step-cards:v1')).manuals.length,2)
+  const original=h.stored.get('step-cards:v1')
+  h.inputs.utterance='在这一步后面加一步，拍下刻度读数。'
+  await h.click('语音编辑');await h.step(8001)
+  assert.match(h.snapshot(),/拍下刻度读数.*新增第 3 步/)
+  assert.equal(h.stored.get('step-cards:v1'),original)
+  await h.gesture('z')
+  assert.match(h.snapshot(),/测量桌面.*2 \/ 3/)
+  await h.click('下一步');assert.match(h.snapshot(),/3 \/ 3.*拍下刻度读数/)
+  h.inputs.utterance='撤回刚才的修改'
+  await h.click('语音编辑');await h.step(8001)
+  assert.match(h.snapshot(),/撤回新增/)
+  await h.gesture('x');assert.match(h.snapshot(),/3 \/ 3/)
+  await h.click('语音编辑');await h.step(8001)
+  h.inputs.failWrite=true
+  await h.click('保存修改')
+  assert.match(h.snapshot(),/保存失败/)
+  h.inputs.failWrite=false
+  await h.click('保存修改')
+  assert.match(h.snapshot(),/2 \/ 2.*记录读数/)
+  h.inputs.utterance='删除第一步'
+  await h.click('语音编辑');await h.visible(false);await h.step(8100);await h.visible(true)
+  assert.match(h.snapshot(),/2 \/ 2.*记录读数/)
 })
 
 test('番茄森林从主界面种树，到时成树，提前结束需确认', async t => {
@@ -108,10 +141,17 @@ test('番茄森林从主界面种树，到时成树，提前结束需确认', as
   assert.match(h.snapshot(), /种下第一棵树/)
   await h.click('种下小树')
   assert.match(h.snapshot(), /25:00/)
-  await h.step(25 * 60 * 1000)
-  assert.match(h.snapshot(), /已成树 1 棵/)
+  for (let i=1;i<50;i++) {
+    await h.step(30000)
+    const caption=h.snapshot()
+    if (i===25) assert.match(caption,/12:30.*今日 0 分/)
+  }
+  await h.step(30000)
+  assert.match(h.snapshot(), /今日 25 分.*已成树 1 棵/)
   await h.click('种下小树')
+  await h.step(600000)
   await h.click('提前结束')
+  assert.match(h.snapshot(),/提前结束会留下一株冬芽/)
   await h.click('继续专注')
   assert.match(h.snapshot(), /小树生长中/)
   await h.click('提前结束')
@@ -123,11 +163,25 @@ test('运动提示点演示：进入阅读器、翻页和切强档，合成加�
   const h=await openScene('motion-cues',t)
   h.snapshot();await h.tap(20);assert.match(h.snapshot(),/1\/\d+/)
   await h.tap(520);assert.match(h.snapshot(),/2\/\d+/)
-  await h.tap(270);assert.match(h.snapshot(),/强/)
+  await h.tap(270);h.snapshot()
+  assert.ok(h.frames.at(-1).buttons.some(button => button.text === '提示点 · 强'))
   const dots=()=>h.frames.at(-1).commands.filter(c=>c[0]==='circle').map(c=>c[2])
   const before=dots();assert.equal(before.length,8)
-  h.motion(0);for(let i=0;i<12;i++)h.motion(3)
-  h.snapshot();assert.notDeepEqual(dots(),before)
+  h.motion(0)
+  for(let i=0;i<60;i++){h.motion(2.8*Math.sin(2*Math.PI*i/30));h.snapshot()}
+  assert.notDeepEqual(dots(),before)
+  await h.click('上一页');assert.match(h.snapshot(),/1\/\d+/)
+  await h.click('下一页');assert.match(h.snapshot(),/2\/\d+/)
+  await h.click('返回')
+  await h.click('提示点 · 弱')
+  await h.click('提示点 · 强')
+  assert.equal(h.inputs.activeSensors,0)
+  h.motion(3);h.snapshot();assert.deepEqual(dots(),[])
+  await h.click('阅读短文');assert.match(h.snapshot(),/2\/\d+/)
+  assert.equal(dots().length,8)
+  assert.equal(h.inputs.activeSensors,1)
+  await h.visible(false);assert.equal(h.inputs.activeSensors,0)
+  await h.visible(true);assert.equal(h.inputs.activeSensors,1)
 })
 
 test('热量账本演示：报餐结果进入本地估算，确认后存入三人分餐的人均值，再撤销',async t=>{
@@ -137,6 +191,9 @@ test('热量账本演示：报餐结果进入本地估算，确认后存入三�
   const row=h.snapshot();assert.match(row,/3 人/);const kcal=Number(row.match(/人均 (\d+) kcal/)[1])
   await h.tap(270);assert.match(h.snapshot(),/已记/);await h.step(1800)
   assert.ok(h.snapshot().includes('摄入 '+kcal));await h.tap(270);assert.match(h.snapshot(),/已撤销/)
+  await h.step(2000);await h.tap(35);assert.equal(h.inputs.activeSpeech.size,1)
+  await h.visible(false);assert.equal(h.inputs.activeSpeech.size,0);assert.equal(h.inputs.activeSensors,0)
+  await h.step(10000);await h.visible(true);assert.match(h.snapshot(),/摄入 0/)
 })
 
 test('在哪儿演示：前台分轮接收放置和查询文本，定位不可用时仍显示所说地点',async t=>{
@@ -145,6 +202,13 @@ test('在哪儿演示：前台分轮接收放置和查询文本，定位不可�
   assert.match(h.snapshot(),/已记.*钥匙/)
   h.inputs.utterance='我的钥匙在哪';await h.step(7100)
   assert.match(h.snapshot(),/书架/);assert.ok(h.stored.has('item:钥匙'))
+  assert.doesNotMatch(h.snapshot(),/位置未知/)
+  const original=h.stored.get('item:钥匙')
+  h.inputs.utterance='钥匙放在门口了'
+  assert.equal(h.inputs.activeSpeech.size,1)
+  await h.visible(false);assert.equal(h.inputs.activeSpeech.size,0);assert.equal(h.inputs.activeSensors,0)
+  await h.step(7500);assert.equal(h.stored.get('item:钥匙'),original)
+  await h.visible(true);assert.equal(h.inputs.activeSpeech.size,1)
 })
 
 test('点头记账演示：十八元候选只在点头后入账，二次导入合并，切月仍是一笔',async t=>{
@@ -154,4 +218,9 @@ test('点头记账演示：十八元候选只在点头后入账，二次导入�
   h.inputs.clipboard='在食堂消费18元';await h.click('贴短信');assert.match(h.snapshot(),/疑似重复/)
   await h.step(1200);await h.gesture('z');assert.match(h.snapshot(),/1 笔/)
   await h.click('日 / 月');assert.match(h.snapshot(),/本月支出 ¥18.00.*1 笔/)
+  h.inputs.utterance='午饭花了三元五角'
+  await h.click('报一笔');assert.equal(h.inputs.activeSpeech.size,1)
+  await h.visible(false);assert.equal(h.inputs.activeSpeech.size,0);assert.equal(h.inputs.activeSensors,0)
+  await h.step(10000);await h.visible(true);assert.doesNotMatch(h.snapshot(),/点头入账/)
+  assert.match(h.snapshot(),/本月支出 ¥18.00.*1 笔/)
 })

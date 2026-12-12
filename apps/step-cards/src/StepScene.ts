@@ -3,13 +3,14 @@ import {
   sensors, speechRecognition, state, storage, Text, UIScene, type UI,
 } from 'rapp'
 import { HeadInput } from './headInput'
+import { previewEdit, type EditPreview } from './voiceEdits'
 import { Training, readProfile } from './handCalibration'
 import { appendManuals, currentFlow, freshBook, parseManuals, restoreBook, rulesFor, shelf, spokenManual,
   type Flow, type Notebook } from './flows'
 
 const KEY='step-cards:v1', CALIBRATION='step-cards:head-profile'
 const WIDTH=Dimension.percent(1)
-type Page='card'|'library'|'preview'|'rules'|'training'
+type Page='card'|'library'|'preview'|'rules'|'training'|'dictate'|'edit'
 
 export class StepScene extends UIScene {
   private book=freshBook()
@@ -20,6 +21,7 @@ export class StepScene extends UIScene {
   private cursor=0
   private ruleIndex=0
   private preview:Flow[]=[]
+  private edit?: EditPreview
   private readonly page=state<Page>('card')
   private readonly heading=state('步骤卡')
   private readonly body=state('正在读取进度…')
@@ -41,7 +43,7 @@ export class StepScene extends UIScene {
       if(change.target!=='glasses'||this.visible===change.visible)return
       this.visible=change.visible
       if(!this.visible)this.suspend()
-      else if(this.ready)void this.head.start()
+      else if(this.ready){this.render();void this.head.start()}
     })
     const stopped=sensors.imu.onStopped(event=>this.head.stopped(event))
     this.container.registerSceneCleanup(()=>{this.closed=true;off();stopped();this.suspend()})
@@ -51,6 +53,10 @@ export class StepScene extends UIScene {
     this.cancelVoice()
     clearTimeout(this.trainingTimer)
     if(this.page.get()==='training')this.page.set('library')
+    if(this.page.get()==='dictate'||this.page.get()==='edit'){
+      this.edit=undefined
+      this.page.set('card')
+    }
     this.head.stop()
   }
   private async open():Promise<void> {
@@ -71,10 +77,18 @@ export class StepScene extends UIScene {
     const rules=rulesFor(flow,index), done=index===flow.steps.length
     const page=this.page.get()
     if(page==='training')return
-    if(page==='library'){
+    if(page==='dictate'){
+      this.heading.set(flow.title+'　语音编辑')
+      this.body.set('说「在这一步后加一步，记录读数」或「撤回刚才的修改」')
+      this.hint.set(this.listening?'正在听修改内容…':'点头重说　摇头取消')
+    }else if(page==='edit' && this.edit){
+      this.heading.set(this.edit.title)
+      this.body.set(this.edit.text)
+      this.hint.set(this.edit.action+'　·　点头保存，摇头取消')
+    }else if(page==='library'){
       const all=shelf(this.book)
       this.heading.set(this.listening?'语音选册':'手册书架　'+(this.cursor<0?'语音':(this.cursor+1)+' / '+all.length))
-      this.body.set(this.listening?'请说「打开」和手册名称，或说「第三本」。':this.cursor<0?'语音选册':all[this.cursor].flow.title)
+      this.body.set(this.listening?'请说「打开」和手册名，或说「语音编辑」。':this.cursor<0?'语音选册':all[this.cursor].flow.title)
       this.hint.set(this.listening?'正在听书名…':'点头打开　摇头浏览下一本')
     }else if(page==='preview'){
       const first=this.preview[0]
@@ -96,6 +110,7 @@ export class StepScene extends UIScene {
   private show(page:Page):void {
     if(!this.ready||this.busy||this.closed)return
     this.cancelVoice()
+    if(page!=='edit')this.edit=undefined
     clearTimeout(this.trainingTimer)
     this.head.training=undefined
     this.page.set(page);this.ruleIndex=0;this.head.resetGesture();this.render()
@@ -119,7 +134,7 @@ export class StepScene extends UIScene {
     try{
       await storage.set(KEY,JSON.stringify(next))
       if(this.closed)return
-      this.book=next;this.preview=[];this.page.set('card');this.cancelVoice();this.render()
+      this.book=next;this.preview=[];this.edit=undefined;this.page.set('card');this.cancelVoice();this.render()
     }catch{if(!this.closed)this.hint.set('保存失败，进度保留在原处，请重试')}
     finally{this.busy=false}
   }
@@ -142,6 +157,8 @@ export class StepScene extends UIScene {
       case 'library':if(delta===1)this.choose();else this.browse(1);break
       case 'preview':if(delta===1)this.usePreview();else this.show('library');break
       case 'rules':this.rule(delta);break
+      case 'dictate':if(delta===1)void this.voice(true);else this.show('card');break
+      case 'edit':if(delta===1)this.confirmEdit();else this.show('card');break
     }
   }
   private async importText():Promise<void> {
@@ -165,9 +182,14 @@ export class StepScene extends UIScene {
     if(this.voiceId)void speechRecognition.cancel(this.voiceId).catch(()=>{})
     this.voiceId='';this.listening=false
   }
-  private async voice():Promise<void> {
+  private confirmEdit():void {
+    if(this.visible && this.page.get()==='edit' && this.edit)void this.save(this.edit.next)
+  }
+  private async voice(editing=false):Promise<void> {
     if(this.listening||this.busy||!this.ready||!this.visible)return
-    this.openShelf();const epoch=this.voiceEpoch
+    if(editing)this.show('dictate')
+    else this.openShelf()
+    const epoch=this.voiceEpoch
     this.listening=true;this.render()
     try{
       const caps=await speechRecognition.capabilities()
@@ -176,7 +198,8 @@ export class StepScene extends UIScene {
       const {sessionId}=await speechRecognition.start({source:'default',language:'zh-CN'})
       if(epoch!==this.voiceEpoch){await speechRecognition.cancel(sessionId);return}
       this.voiceId=sessionId
-      this.voiceTimer=setTimeout(()=>{void this.finishVoice(epoch,sessionId)},Math.min(5000,caps.maxDurationMs||5000))
+      const duration=editing?8000:5000
+      this.voiceTimer=setTimeout(()=>{void this.finishVoice(epoch,sessionId)},Math.min(duration,caps.maxDurationMs||duration))
     }catch{if(epoch===this.voiceEpoch){this.cancelVoice();this.render();this.hint.set('语音未启动，请检查手机应用的麦克风权限')}}
   }
   private async finishVoice(epoch:number,id:string):Promise<void> {
@@ -184,7 +207,15 @@ export class StepScene extends UIScene {
       const result=await speechRecognition.finish(id)
       if(epoch!==this.voiceEpoch)return
       this.voiceId='';this.listening=false
-      const active=spokenManual(this.book,result.text??'')
+      const text=(result.text??'').trim()
+      if(this.page.get()==='dictate'){
+        if(/^(取消|返回)[。！]?$/.test(text)){this.show('card');return}
+        this.edit=previewEdit(this.book,text)
+        this.show('edit')
+        return
+      }
+      if(/^(语音编辑|编辑步骤|修改步骤)[。！]?$/.test(text)){void this.voice(true);return}
+      const active=spokenManual(this.book,text)
       await this.save({...this.book,active})
     }catch(err){if(epoch===this.voiceEpoch){this.cancelVoice();this.render();this.hint.set(err instanceof Error?err.message:'没有识别到手册名')}}
   }
@@ -225,6 +256,7 @@ export class StepScene extends UIScene {
         this.hasRules.get()?Button({label:this.rulesLabel}).onClick(()=>this.show('rules')):Text({str:''}),
         Button({label:'选流程'}).onClick(()=>this.openShelf()),
         Button({label:'语音选册'}).onClick(()=>{void this.voice()}),
+        Button({label:'语音编辑'}).onClick(()=>{void this.voice(true)}),
       ]) : this.page.get()==='library' ? Column({align:'center'},[
         Row({justify:'center'},[
           Button({label:'上一本'}).onClick(()=>this.browse(-1)),Button({label:'打开'}).onClick(()=>this.choose()),
@@ -234,6 +266,13 @@ export class StepScene extends UIScene {
           Button({label:'导入文本'}).onClick(()=>{void this.importText()}),Button({label:'手势校准'}).onClick(()=>this.train()),
           Button({label:'返回'}).onClick(()=>this.show('card')),
         ]),
+      ]) : this.page.get()==='edit' ? Row({justify:'center'},[
+        Button({label:'保存修改'}).onClick(()=>this.confirmEdit()),
+        Button({label:'重说'}).onClick(()=>{void this.voice(true)}),
+        Button({label:'取消'}).onClick(()=>this.show('card')),
+      ]) : this.page.get()==='dictate' ? Row({justify:'center'},[
+        Button({label:'重说'}).onClick(()=>{this.cancelVoice();void this.voice(true)}),
+        Button({label:'取消'}).onClick(()=>this.show('card')),
       ]) : this.page.get()==='preview' ? Row({justify:'center'},[
         Button({label:'使用此流程'}).onClick(()=>this.usePreview()),Button({label:'取消'}).onClick(()=>this.show('library')),
       ]) : this.page.get()==='rules' ? Row({justify:'center'},[

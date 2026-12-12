@@ -20,6 +20,7 @@ export class HeadInput {
   private lastGyroAt = 0
   private mode = ''
   private clock?: number
+  private lastFlip = -Infinity
   training?: Training
   private profile?: Profile
   private learned?: LearnedGesture
@@ -45,6 +46,7 @@ export class HeadInput {
     this.mode = ''
     this.gravity = undefined
     this.clock = undefined
+    this.lastFlip = -Infinity
     this.training = undefined
   }
 
@@ -118,6 +120,7 @@ export class HeadInput {
     if (!Number.isFinite(time)) return
     if (this.mode !== mode || this.clock !== clock) {
       this.resetGesture()
+      this.lastFlip = -Infinity
       this.mode = mode
       this.clock = clock
       console.info('[step-cards] head-input=' + mode)
@@ -127,6 +130,11 @@ export class HeadInput {
     if(this.training){this.training.sample(mode,axes);return}
     const gesture = this.learned && this.profile?.mode===mode ? this.learned.sample(axes,Date.now()/1000) : mode === 'gyro' && this.gravity ? this.detector.rotation(axes,this.gravity,time) :
       this.detector.acceleration(axes,time)
-    if (gesture) this.flip(gesture === 'nod' ? 1 : -1)
+    // Opening or dismissing a preview resets the detector mid-gesture. Keep its
+    // cooldown across that transition so the same shake cannot also turn a page.
+    if (time < this.lastFlip) this.lastFlip = -Infinity
+    if (!gesture || time - this.lastFlip < 1.2) return
+    this.lastFlip = time
+    this.flip(gesture === 'nod' ? 1 : -1)
   }
 }

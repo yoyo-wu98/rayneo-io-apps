@@ -22,25 +22,35 @@ export function wrapArticle(
   for (const rawPara of article.split('\n')) {
     const para = rawPara.trim()
     if (!para) continue
-    let current = ''
-    for (const ch of para) {
-      const probe = current + ch
-      if (current && canvas.measureText(probe, style).width > maxWidth) {
-        lines.push(current)
-        current = ch
-      } else {
-        current = probe
+    const chars = Array.from(para)
+    let start = 0
+    while (start < chars.length) {
+      let end = start + 1
+      while (end < chars.length && canvas.measureText(chars.slice(start, end + 1).join(''), style).width <= maxWidth) end++
+      if (end < chars.length) {
+        // 留出标点的位置，尽量在英文单词之间换行。
+        let cut = end
+        while (cut > start && (/[，。、！？；：”）》,.!?]/.test(chars[cut]) ||
+          /[“（《]/.test(chars[cut-1]) || /[a-zA-Z]/.test(chars[cut-1]) && /[a-zA-Z]/.test(chars[cut]))) cut--
+        if (cut > start) end = cut
       }
+      const line = chars.slice(start, end).join('').trim()
+      if (line) lines.push(line)
+      start = end
+      while (start < chars.length && chars[start] === ' ') start++
     }
-    if (current) lines.push(current)
   }
   return lines
 }
 
 export function paginate(lines: string[], perPage = LINES_PER_PAGE): Page[] {
   const pages: Page[] = []
-  for (let i = 0; i < lines.length; i += perPage) {
-    pages.push({ lines: lines.slice(i, i + perPage) })
+  const size = Math.max(1, Math.floor(perPage))
+  for (let i = 0; i < lines.length;) {
+    const remaining = lines.length - i
+    const count = Math.ceil(remaining / Math.ceil(remaining / size))
+    pages.push({ lines: lines.slice(i, i + count) })
+    i += count
   }
   return pages.length ? pages : [{ lines: ['（本页无内容）'] }]
 }
