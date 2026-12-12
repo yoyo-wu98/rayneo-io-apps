@@ -16,11 +16,11 @@
 
 ### 眼保健操
 
-选一只猫、一只小灵缇或一架纸飞机做搭档，用目光跟着它环绕、画八字、左右扫视和漫游。每轮两分钟，左上角的圆环一直显示进度。
+跟着镜片上的角色做两分钟视线练习。下图是狸花猫在第三段「左右扫视」中的画面。左上圆环显示整轮进度，左下角显示阶段和倒计时，底部可以暂停、跳到下一段或更换搭档。
 
 ![狸花猫沿镜片横向行走，到边缘转身](docs/media/cat.gif)
 
-[眼保健操项目页](apps/eye-gym/) · [猫、狗和纸飞机的完整演示](apps/eye-gym/README.md#角色演示) · [下载 RPK](https://github.com/yoyo-wu98/rayneo-io-apps/releases/download/handoff-20261212/eye-gym.rpk)
+[狸花猫演示原图](docs/media/cat.png) · [猫、狗和纸飞机的完整演示与安装说明](apps/eye-gym/README.md#角色演示) · [下载 RPK](https://github.com/yoyo-wu98/rayneo-io-apps/releases/download/handoff-20261212/eye-gym.rpk)
 
 <a name="步骤卡演示"></a>
 
