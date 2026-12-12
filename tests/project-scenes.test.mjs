@@ -103,6 +103,22 @@ test('步骤卡演示：纸桥步骤停留、点头前进、摇头回看，随�
   assert.match(h.snapshot(),/测量桌面.*2 \/ 2/);assert.equal(JSON.parse(h.stored.get('step-cards:v1')).manuals.length,2)
 })
 
+test('番茄森林从主界面种树，到时成树，提前结束需确认', async t => {
+  const h = await openScene('focus-forest', t)
+  assert.match(h.snapshot(), /种下第一棵树/)
+  await h.click('种下小树')
+  assert.match(h.snapshot(), /25:00/)
+  await h.step(25 * 60 * 1000)
+  assert.match(h.snapshot(), /已成树 1 棵/)
+  await h.click('种下小树')
+  await h.click('提前结束')
+  await h.click('继续专注')
+  assert.match(h.snapshot(), /小树生长中/)
+  await h.click('提前结束')
+  await h.click('确认结束')
+  assert.match(h.snapshot(), /冬芽.*已成树 1 棵/)
+})
+
 test('运动提示点演示：进入阅读器、翻页和切强档，合成加速度改变点的位置',async t=>{
   const h=await openScene('motion-cues',t)
   h.snapshot();await h.tap(20);assert.match(h.snapshot(),/1\/\d+/)
